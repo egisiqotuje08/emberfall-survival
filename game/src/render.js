@@ -30,9 +30,9 @@ export function hotbarRects() {
 export const CRAFT_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 
 export function craftRects() {
-  const w = 352, rowH = 37;
+  const w = 352, rowH = 35;
   const x = VIEW_W - w - 14;
-  const y = 44;
+  const y = 84;
   return RECIPES.map((recipe, i) => ({ recipe, x: x + 10, y: y + 40 + i * rowH, w: w - 20, h: rowH - 5 }));
 }
 
@@ -1439,8 +1439,8 @@ export function createRenderer(canvas) {
   }
 
   function drawCraft(state) {
-    const w = 352, h = 40 + RECIPES.length * 37 + 22;
-    const x = VIEW_W - w - 14, y = 44;
+    const w = 352, h = 40 + RECIPES.length * 35 + 22;
+    const x = VIEW_W - w - 14, y = 84;
     panel(ctx, x, y, w, h);
     ctx.fillStyle = '#ffb36b';
     ctx.font = `800 15px ${FONT}`;

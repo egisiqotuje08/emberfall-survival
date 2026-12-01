@@ -298,6 +298,17 @@ function addPond(x, y, r = 52) {
   return pond;
 }
 
+// Staging helper: fell any generated scenery inside a radius so staged
+// actors (boss, spikes) stand in clear ground at the shutter.
+function clearAround(x, y, r) {
+  const keep = (n) => Math.hypot(n.x - x, n.y - y) > r;
+  state.world.trees = state.world.trees.filter(keep);
+  state.world.rocks = state.world.rocks.filter(keep);
+  state.world.bushes = state.world.bushes.filter(keep);
+  state.world.vents = state.world.vents.filter(keep);
+  state.world.nodes = state.world.nodes.filter(keep);
+}
+
 function stageShot(kind) {
   state = freshState('emberfall-shot-seed');
   state.mode = 'play';
@@ -321,20 +332,22 @@ function stageShot(kind) {
     state.fire = { x: p.x + 96, y: p.y + 10, fuel: 84, builtT: 1 };
     state.walls.push({ x: p.x - 78, y: p.y - 8, hp: 46, maxHp: 46, flash: 0, builtT: 1 });
     state.walls.push({ x: p.x - 78, y: p.y + 54, hp: 38, maxHp: 46, flash: 0, builtT: 1 });
-    state.spikes.push({ x: p.x + 168, y: p.y + 62, hp: 39, maxHp: 48, flash: 0.1, builtT: 1, tickT: 0.4 });
+    state.spikes.push({ x: p.x + 172, y: p.y + 96, hp: 39, maxHp: 48, flash: 0.1, builtT: 1, tickT: 0.4 });
     state.shelters.push({ x: p.x - 110, y: p.y + 175, builtT: 1 });
     state.bedrolls.push({ x: p.x - 150, y: p.y + 120, builtT: 1 });
     state.snares.push({ x: p.x + 196, y: p.y + 118, armed: true, sprungT: 0, builtT: 1 });
     state.wildlife = []; // the night clearing is empty of harmless things
     // The Matriarch stands clear of every tree, full height against the dark.
     state.boss = makeMatriarch(state.fire.x + 150, p.y + 6, rng, 4);
+    clearAround(state.boss.x, state.boss.y - 40, 150);
+    clearAround(p.x + 172, p.y + 96, 95);
     state.boss.hp = Math.round(state.boss.maxHp * 0.62);
     state.bossNight = 4;
     const lightR = fireLightRadius(state.fire);
     state.enemies.push(makeWraith(p.x - 192, p.y - 62, rng, 4));
     state.enemies.push(makeWraith(state.fire.x + lightR * 0.95, p.y + 122, rng, 4));
     state.enemies.push(makeWraith(p.x - 56, p.y + 192, rng, 4));
-    state.enemies.push(makeHound(p.x + 250, p.y + 66, rng, 4)); // pressing the spikes
+    state.enemies.push(makeHound(p.x + 208, p.y + 88, rng, 4)); // pressing the spikes
     // A wraithlet blunders into the snare during the settle steps.
     state.enemies.push(makeWraithlet(p.x + 196, p.y + 118, rng, 4));
     // An arrow hangs mid-flight toward the Matriarch.
@@ -348,7 +361,7 @@ function stageShot(kind) {
     addPond(p.x - 330, p.y + 120, 50);
     state.pickups.push({ item: 'ember', n: 2, x: p.x + 44, y: p.y + 36, vx: 0, vy: 0, t: 0 });
     setBanner('THE CINDER MATRIARCH RISES', 3.4);
-    state.objective = 'The Cinder Matriarch is here — blade, snares, fire. Banish her!';
+    state.objective = 'The Cinder Matriarch is here — blade, bow, spikes, fire. Banish her!';
   } else if (kind === 'gather') {
     state.cycleT = 30; // bright day
     state.day = 1;
@@ -388,7 +401,7 @@ function stageShot(kind) {
     state.fire = { x: p.x - 76, y: p.y + 16, fuel: 58, builtT: 1 };
     state.walls.push({ x: p.x - 36, y: p.y + 102, hp: 46, maxHp: 46, flash: 0, builtT: 1 });
     state.spikes.push({ x: p.x + 86, y: p.y + 96, hp: 48, maxHp: 48, flash: 0, builtT: 1, tickT: 0.4 });
-    state.bedrolls.push({ x: p.x - 120, y: p.y + 128, builtT: 1 });
+    state.bedrolls.push({ x: p.x - 70, y: p.y + 132, builtT: 1 });
     state.snares.push({ x: p.x + 40, y: p.y + 88, armed: true, sprungT: 0, builtT: 1 });
     state.shelters.push({ x: p.x - 170, y: p.y + 70, builtT: 1 });
     state.wildlife = []; // keep the dusk camp readable
@@ -397,7 +410,7 @@ function stageShot(kind) {
     addNode('bush', p.x + 60, p.y + 140);
     addNode('rock', p.x - 260, p.y + 40);
     addNode('vent', p.x - 120, p.y - 150);
-    state.objective = 'Night comes. Craft fire, snares, walls — or cook berries.';
+    state.objective = 'Night comes. 12 recipes: fire, spikes, lantern, bow.';
     state.cam.x = p.x - VIEW_W / 2 - 60;
   } else if (kind === 'dawn') {
     state.cycleT = 119; // dawn
