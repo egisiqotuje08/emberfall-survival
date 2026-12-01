@@ -18,24 +18,33 @@ for food that never sours. Every stick of wood is a choice — burn it to keep
 the light alive, or build with it and trust the dark a little longer.
 
 At dusk ash hounds start to hunt. At night the wraiths come, circling the
-edge of your firelight, waiting for the flames to die. Dawn burns them away
-and pays you in score. Survive as many days as you can.
+edge of your firelight, waiting for the flames to die — tougher and faster
+every night, quickened by ash storms and enraged when the ember vents
+erupt. Drink at ash ponds, stay warm by fire, lean-to or torchlight, set
+snare traps in the dark grass, and harvest embers at the glowing vents to
+forge the Ember Blade. On the third night the Cinder Matriarch rises: a
+giant wraith who sheds wraithlets as she hunts and is worth +250 score
+banished. Dawn burns the night away and pays you in score. Survive five
+nights — and as many more as you can.
 
 ## How to play
 
 - **WASD / arrows** — move · **Shift** — sprint (burns hunger faster)
 - **Mouse** — aim · **Click / E / Space** — gather and fight
-- **C** — craft & build menu (click a recipe, or press 1–4)
-- **F** — eat the selected food · **1–5 / mouse wheel** — hotbar
+- **C** — craft & build menu, eight recipes (click one, or press 1–8)
+- **F** — eat the selected food · **1–6 / mouse wheel** — hotbar
 - **E by the fire** — feed it wood before the light fails
+- **Stand by an ash pond** — drink and refill thirst
 
 Raw berries can sour your stomach; cooked ones restore health. A fed
-survivor mends slowly, firelight slows hunger, and a starving one fades.
+survivor mends slowly, firelight slows hunger, and a starving, parched or
+freezing one fades. The HUD tracks health, hunger, thirst and warmth, an
+Ashfall map, the five-night tracker and the Matriarch's health bar.
 
-The screenshots show one full arc of a run: a night spent inside the
-firelight with wraiths held at its edge, a morning of gathering, dusk
-crafting with a wall about to rise, and a dawn survived with the fire
-burned low.
+The screenshots show one full arc of a run: night four in an ash storm with
+the Cinder Matriarch pressing the firelight and a snare springing, a morning
+of gathering among rabbits and deer, dusk crafting with eight recipes, and
+a fifth dawn survived with the fire burned low.
 
 ## Run it
 
@@ -51,9 +60,12 @@ which copies `game/` and `screenshots/` to the output and writes
 
 - `game/src/rng.js` — seeded randomness and math helpers
 - `game/src/world.js` — ash-world generation and the day/night clock
-- `game/src/player.js` — movement, tools, gathering, hunger, inventory
-- `game/src/enemies.js` — wraiths and ash hounds, and the firelight rule
-- `game/src/crafting.js` — recipes: campfire, stone axe, walls, cooking
+- `game/src/player.js` — movement, tools, gathering, hunger/thirst/warmth, inventory
+- `game/src/enemies.js` — wraiths, wraithlets and ash hounds, night scaling, the firelight rule
+- `game/src/boss.js` — the Cinder Matriarch: spawn, wraithlet shedding, boss bar
+- `game/src/weather.js` — ash storms and ember eruptions that change the night
+- `game/src/wildlife.js` — daylight rabbits and deer that flee the survivor
+- `game/src/crafting.js` — eight recipes: fire, axe, wall, snare, torch, cooking, shelter, blade
 - `game/src/input.js` — keyboard, mouse aim and wheel state
 - `game/src/audio.js` — procedural WebAudio sound, zero audio files
 - `game/src/render.js` — sprites, lighting, ash weather and the HUD

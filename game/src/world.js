@@ -68,7 +68,11 @@ export function generateWorld(seed) {
     size: rng.range(0.85, 1.2), regrow: 0, flash: 0, shake: 0, berries: rng.int(3, 5),
   }));
   const vents = scatter(rng, 9, 260, []).map((p, i) => ({
-    kind: 'vent', id: 'vent' + i, x: p.x, y: p.y, size: rng.range(0.8, 1.4), pulse: rng.range(0, Math.PI * 2),
+    kind: 'vent', id: 'vent' + i, x: p.x, y: p.y, size: rng.range(0.8, 1.4),
+    pulse: rng.range(0, Math.PI * 2), hp: 2, maxHp: 2, regrow: 0, flash: 0, shake: 0, flare: 0,
+  }));
+  const ponds = scatter(rng, 5, 340, []).map((p, i) => ({
+    kind: 'pond', id: 'pond' + i, x: p.x, y: p.y, r: rng.range(44, 66), shimmer: rng.range(0, Math.PI * 2),
   }));
   const decor = [];
   for (let i = 0; i < 420; i++) {
@@ -101,7 +105,14 @@ export function generateWorld(seed) {
     if (s.kind === 'rock') rocks.push(s);
     if (s.kind === 'bush') bushes.push(s);
   }
-  return { trees, rocks, bushes, vents, decor, patches, nodes: [...trees, ...rocks, ...bushes] };
+  // A starter pond and vent ring the clearing too, so thirst and embers
+  // enter the loop from the first morning, not by luck.
+  ponds.push({ kind: 'pond', id: 'pond-starter', x: cx - 300, y: cy + 210, r: 54, shimmer: 1.2 });
+  vents.push({
+    kind: 'vent', id: 'vent-starter', x: cx + 310, y: cy - 190, size: 1.1,
+    pulse: 0.7, hp: 2, maxHp: 2, regrow: 0, flash: 0, shake: 0, flare: 0,
+  });
+  return { trees, rocks, bushes, vents, ponds, decor, patches, nodes: [...trees, ...rocks, ...bushes, ...vents] };
 }
 
 export function updateWorld(world, dt) {
@@ -113,5 +124,9 @@ export function updateWorld(world, dt) {
       if (n.regrow <= 0) { n.hp = n.maxHp; if (n.kind === 'bush') n.berries = 4; }
     }
   }
-  for (const v of world.vents) v.pulse += dt * 1.7;
+  for (const v of world.vents) {
+    v.pulse += dt * (v.flare > 0 ? 4.2 : 1.7);
+    if (v.flare > 0) v.flare = Math.max(0, v.flare - dt * 0.08);
+  }
+  for (const pond of world.ponds) pond.shimmer += dt * 1.4;
 }

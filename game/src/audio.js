@@ -85,5 +85,15 @@ export function createSfx() {
     dawn() { [392, 523, 659].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'sine', 0.1), i * 110)); },
     night() { tone(196, 0.5, 'sine', 0.12, 147); noise(0.6, 0.05, 2400, 'highpass'); },
     wraith() { noise(0.7, 0.07, 3200, 'highpass'); tone(880, 0.4, 'sine', 0.035, 620); },
+    // The Matriarch announces herself with a low ember roar.
+    boss() {
+      tone(82, 0.9, 'sawtooth', 0.2, 49);
+      tone(123, 0.7, 'triangle', 0.14, 65);
+      noise(0.9, 0.1, 500, 'lowpass');
+      setTimeout(() => noise(0.6, 0.07, 2800, 'highpass'), 180);
+    },
+    storm() { noise(1.4, 0.09, 900); noise(1.1, 0.05, 2400, 'highpass'); },
+    snare() { noise(0.08, 0.25, 1600); tone(300, 0.1, 'square', 0.08, 180); },
+    drink() { tone(340, 0.12, 'sine', 0.08, 460); noise(0.1, 0.05, 1100); },
   };
 }

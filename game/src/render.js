@@ -1,12 +1,14 @@
 // render.js — Emberfall's look: procedural ash-world sprites, firelight that
-// cuts the night, drifting ash weather, and a wood-and-ember HUD drawn in the
-// same palette as the world it watches over.
+// cuts the night, ash-storm weather, the Cinder Matriarch, and a
+// wood-and-ember HUD — four survival bars, an Ashfall map, a night tracker
+// and a boss bar — drawn in the same palette as the world it watches over.
 
 import { clamp, lerp } from './rng.js';
 import { WORLD_W, WORLD_H } from './world.js';
 import { HOTBAR, ITEMS } from './player.js';
 import { RECIPES, canAfford, costText, nearFire } from './crafting.js';
 import { fireLightRadius } from './enemies.js';
+import { matriarchHealthBar } from './boss.js';
 
 export const VIEW_W = 1024;
 export const VIEW_H = 576;
@@ -18,18 +20,18 @@ const TEXT = '#f3e3c2';
 const TEXT_DIM = '#c9b18c';
 
 export function hotbarRects() {
-  const slot = 58, gap = 8;
+  const slot = 56, gap = 7;
   const total = HOTBAR.length * slot + (HOTBAR.length - 1) * gap;
   const x0 = (VIEW_W - total) / 2;
-  const y = VIEW_H - slot - 16;
+  const y = VIEW_H - slot - 26;
   return HOTBAR.map((item, i) => ({ item, x: x0 + i * (slot + gap), y, w: slot, h: slot }));
 }
 
 export function craftRects() {
-  const w = 330, rowH = 62;
+  const w = 336, rowH = 44;
   const x = VIEW_W - w - 18;
-  const y = 120;
-  return RECIPES.map((recipe, i) => ({ recipe, x: x + 10, y: y + 44 + i * rowH, w: w - 20, h: rowH - 8 }));
+  const y = 78;
+  return RECIPES.map((recipe, i) => ({ recipe, x: x + 10, y: y + 42 + i * rowH, w: w - 20, h: rowH - 6 }));
 }
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -112,6 +114,20 @@ function drawItemIcon(ctx, item, x, y, s) {
       ctx.fillStyle = 'rgba(255,255,255,0.5)';
       ctx.beginPath(); ctx.arc(px - s * 0.06, py - s * 0.06, s * 0.055, 0, Math.PI * 2); ctx.fill();
     });
+  } else if (item === 'ember') {
+    // A banked ember: dark coal with a breathing orange heart.
+    ctx.fillStyle = '#3a2a22';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.34, s * 0.26); ctx.lineTo(-s * 0.3, -s * 0.12); ctx.lineTo(-s * 0.02, -s * 0.3);
+    ctx.lineTo(s * 0.3, -s * 0.16); ctx.lineTo(s * 0.36, s * 0.24); ctx.lineTo(s * 0.08, s * 0.32);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff8c3b';
+    ctx.shadowColor = '#ff8c3b';
+    ctx.shadowBlur = 9;
+    ctx.beginPath(); ctx.arc(0, -s * 0.02, s * 0.17, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd98a';
+    ctx.beginPath(); ctx.arc(-s * 0.04, -s * 0.07, s * 0.08, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
   } else if (item === 'axe') {
     ctx.strokeStyle = '#8a5a33'; ctx.lineWidth = s * 0.13; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-s * 0.3, s * 0.36); ctx.lineTo(s * 0.18, -s * 0.3); ctx.stroke();
@@ -208,11 +224,15 @@ function pips(ctx, x, y, hp, max) {
 }
 
 function drawVent(ctx, v, t) {
-  const glow = 0.55 + Math.sin(v.pulse) * 0.2;
+  const harvested = v.hp <= 0;
+  const flare = v.flare || 0;
+  const glow = harvested ? 0.14 : 0.55 + Math.sin(v.pulse) * 0.2 + flare * 0.35;
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
   ctx.beginPath(); ctx.ellipse(v.x, v.y, 30 * v.size, 10 * v.size, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#4a3a30';
+  ctx.beginPath(); ctx.ellipse(v.x, v.y - 2, 26 * v.size, 9 * v.size, 0, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = `rgba(255,120,50,${glow})`;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3 + flare * 2;
   ctx.beginPath();
   ctx.moveTo(v.x - 24 * v.size, v.y);
   ctx.lineTo(v.x - 8 * v.size, v.y - 4 * v.size);
@@ -225,7 +245,115 @@ function drawVent(ctx, v, t) {
   ctx.moveTo(v.x - 6 * v.size, v.y - 3 * v.size);
   ctx.lineTo(v.x + 2 * v.size, v.y - 11 * v.size);
   ctx.stroke();
+  if (!harvested) {
+    // Ember motes breathe out of the crack so the harvest reads at a glance.
+    ctx.fillStyle = '#ffb36b';
+    for (let i = 0; i < 3; i++) {
+      const ph = (t * 0.7 + i * 0.37 + v.pulse * 0.1) % 1;
+      ctx.globalAlpha = 0.85 * (1 - ph);
+      ctx.beginPath();
+      ctx.arc(v.x + Math.sin(i * 2.4 + t) * 8 * v.size, v.y - 6 - ph * 26 * v.size, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255,200,140,0.92)';
+    ctx.font = `700 10px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('EMBER VENT', v.x, v.y - 20 * v.size);
+  } else {
+    ctx.fillStyle = 'rgba(220,205,180,0.55)';
+    ctx.font = `700 9px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('VENT COOLING…', v.x, v.y - 18 * v.size);
+  }
+  if (v.hp > 0 && v.hp < v.maxHp) pips(ctx, v.x, v.y - 30 * v.size, v.hp, v.maxHp);
+}
+
+function drawPond(ctx, pond, t) {
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  ctx.beginPath(); ctx.ellipse(pond.x, pond.y + 4, pond.r + 6, (pond.r + 6) * 0.52, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2e5a74';
+  ctx.beginPath(); ctx.ellipse(pond.x, pond.y, pond.r, pond.r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#4a86a8';
+  ctx.beginPath(); ctx.ellipse(pond.x, pond.y - 2, pond.r * 0.82, pond.r * 0.4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(200,235,255,0.75)';
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < 3; i++) {
+    const rr = pond.r * (0.3 + i * 0.2) * (0.9 + Math.sin(pond.shimmer + i) * 0.08);
+    ctx.beginPath();
+    ctx.ellipse(pond.x, pond.y - 2, rr, rr * 0.48, 0, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(210,240,255,0.95)';
+  ctx.font = `700 10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('ASH POND — DRINK', pond.x, pond.y - pond.r * 0.5 - 8);
   void t;
+}
+
+function drawSnare(ctx, snare) {
+  const grow = clamp(snare.builtT, 0, 1);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath(); ctx.ellipse(snare.x, snare.y + 3, 20, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#5a3a20';
+  ctx.lineWidth = 3.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(snare.x - 13, snare.y + 2); ctx.lineTo(snare.x - 13, snare.y - 14 * grow); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(snare.x + 13, snare.y + 2); ctx.lineTo(snare.x + 13, snare.y - 14 * grow); ctx.stroke();
+  if (snare.armed) {
+    ctx.strokeStyle = '#d8c49a';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.ellipse(snare.x, snare.y - 3, 14 * grow, 5.5 * grow, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#ffd98a';
+    ctx.font = `700 9px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('SNARE', snare.x, snare.y - 20);
+  } else {
+    ctx.strokeStyle = '#a8906a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(snare.x - 13, snare.y - 14); ctx.lineTo(snare.x - 4, snare.y - 24);
+    ctx.moveTo(snare.x + 13, snare.y - 14); ctx.lineTo(snare.x + 5, snare.y - 25);
+    ctx.stroke();
+    ctx.fillStyle = '#ffb36b';
+    ctx.font = `800 9.5px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('SPRUNG!', snare.x, snare.y - 30);
+  }
+}
+
+function drawShelter(ctx, shelter) {
+  const grow = clamp(shelter.builtT, 0, 1);
+  const x = shelter.x, y = shelter.y;
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath(); ctx.ellipse(x, y + 4, 34, 9, 0, 0, Math.PI * 2); ctx.fill();
+  const h = 44 * grow;
+  // Slanted roof of lashed poles over a windbreak wall.
+  ctx.fillStyle = '#6e5233';
+  ctx.fillRect(x - 28, y - h * 0.55, 56, h * 0.55);
+  ctx.fillStyle = '#8a6b45';
+  ctx.beginPath();
+  ctx.moveTo(x - 34, y - h * 0.5);
+  ctx.lineTo(x + 6, y - h);
+  ctx.lineTo(x + 34, y - h * 0.78);
+  ctx.lineTo(x + 30, y - h * 0.42);
+  ctx.lineTo(x - 28, y - h * 0.34);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#5a3a20';
+  ctx.lineWidth = 2.4;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(x + i * 11 - 12, y - h * 0.42);
+    ctx.lineTo(x + i * 11 + 4, y - h * 0.92);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(20,12,6,0.85)';
+  ctx.beginPath(); ctx.ellipse(x + 2, y - 8, 13, 9, 0, Math.PI, Math.PI * 2); ctx.fill();
+  ctx.fillRect(x - 11, y - 9, 26, 9);
+  ctx.fillStyle = 'rgba(255,220,170,0.9)';
+  ctx.font = `700 9.5px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('LEAN-TO', x, y - h - 6);
 }
 
 function drawWall(ctx, w) {
@@ -360,15 +488,29 @@ function drawPlayer(ctx, p, t) {
   ctx.fillRect(x + 4.8, y - 45, 4.6, 10);
   ctx.fillStyle = '#2a1c12';
   ctx.beginPath(); ctx.arc(x + p.face * 4.4, y - 41.6, 1.3, 0, Math.PI * 2); ctx.fill();
-  // Lantern arm (left hand) with warm glow dot
+  // Lantern arm (left hand) with warm glow dot — a lit torch replaces it.
   ctx.strokeStyle = cloak;
   ctx.lineWidth = 4.6;
   ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(x - p.face * 8, y - 30); ctx.lineTo(x - p.face * 14, y - 20); ctx.stroke();
-  ctx.fillStyle = '#3a2c1c';
-  ctx.fillRect(x - p.face * 17.5, y - 20, 7, 9);
-  ctx.fillStyle = '#ffd98a';
-  ctx.fillRect(x - p.face * 16, y - 18.4, 4, 5.6);
+  if (p.torchT > 0) {
+    const txp = x - p.face * 16, typ = y - 22;
+    ctx.strokeStyle = '#5a3a20';
+    ctx.lineWidth = 3.6;
+    ctx.beginPath(); ctx.moveTo(txp, typ + 8); ctx.lineTo(txp - p.face * 2, typ - 6); ctx.stroke();
+    const wob = Math.sin(t * 11) * 1.6;
+    ctx.fillStyle = 'rgba(255,130,45,0.95)';
+    flamePath(ctx, txp - p.face * 2, typ - 5, 6.5, 17, wob);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,220,140,0.98)';
+    flamePath(ctx, txp - p.face * 2, typ - 5, 3.4, 10, wob * 0.6);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#3a2c1c';
+    ctx.fillRect(x - p.face * 17.5, y - 20, 7, 9);
+    ctx.fillStyle = '#ffd98a';
+    ctx.fillRect(x - p.face * 16, y - 18.4, 4, 5.6);
+  }
   // Tool arm + swing arc
   const swingP = p.swingT > 0 ? 1 - p.swingT / 0.24 : 0;
   const armAng = p.swingT > 0 ? lerp(-1.9, 0.7, swingP) : 0.5 + Math.sin(t * 2.2) * 0.06;
@@ -383,7 +525,25 @@ function drawPlayer(ctx, p, t) {
     ctx.arc(x, y - 22, 34, p.aim - 1.1 + swingP * 1.4, p.aim - 0.2 + swingP * 1.4);
     ctx.stroke();
   }
-  if (p.inv.axe > 0) {
+  if (p.inv.blade > 0) {
+    // The Ember Blade: a glowing edge that trails sparks as it swings.
+    const dirA = p.face > 0 ? armAng : Math.PI - armAng;
+    const tipX = hx + Math.cos(dirA) * 24;
+    const tipY = hy + Math.sin(dirA) * 24 - 7;
+    ctx.strokeStyle = '#4a3421';
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(hx - Math.cos(dirA) * 5, hy - Math.sin(dirA) * 5 + 2); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.strokeStyle = '#ff9a3d';
+    ctx.shadowColor = '#ff8c3b';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 4.6;
+    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tipX, tipY); ctx.stroke();
+    ctx.strokeStyle = '#ffe2a8';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tipX, tipY); ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else if (p.inv.axe > 0) {
     const dirA = p.face > 0 ? armAng : Math.PI - armAng;
     const tipX = hx + Math.cos(dirA) * 17;
     const tipY = hy + Math.sin(dirA) * 17 - 6;
@@ -408,9 +568,10 @@ function drawWraith(ctx, e, t) {
   const fade = clamp(1 - e.fade, 0, 1);
   const bobY = Math.sin(e.bob) * 3.4;
   const x = e.x, y = e.y + bobY;
+  const scale = e.kind === 'wraithlet' ? 0.74 : 1.34;
   ctx.save();
   ctx.translate(e.x, e.y);
-  ctx.scale(1.34, 1.34);
+  ctx.scale(scale, scale);
   ctx.translate(-e.x, -e.y);
   ctx.globalAlpha = fade;
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
@@ -499,6 +660,141 @@ function enemyBar(ctx, e, y) {
   ctx.fillRect(e.x - 16, y + 1, 32 * clamp(e.hp / e.maxHp, 0, 1), 3);
 }
 
+function drawMatriarch(ctx, boss, t) {
+  const fade = clamp(1 - boss.fade, 0, 1);
+  const bobY = Math.sin(boss.bob) * 4.5;
+  const x = boss.x, y = boss.y + bobY;
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(boss.x, boss.y + 14, 42, 12, 0, 0, Math.PI * 2); ctx.fill();
+  // A vast tattered shroud, twice a wraith's height, hemmed with ember cracks.
+  const body = boss.flash > 0 ? '#ffe2c4' : '#2a1e33';
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(x - 38, y + 14);
+  ctx.quadraticCurveTo(x - 48, y - 66, x - 20, y - 104);
+  ctx.quadraticCurveTo(x, y - 124, x + 20, y - 104);
+  ctx.quadraticCurveTo(x + 48, y - 66, x + 38, y + 14);
+  for (let i = 0; i < 6; i++) {
+    const wx = x + 32 - i * 13;
+    ctx.lineTo(wx - 6, y + 4 + Math.sin(t * 5 + i * 1.3 + boss.bob) * 5);
+    ctx.lineTo(wx - 13, y + 14);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,150,70,0.6)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // Ember cracks crawling up the shroud.
+  ctx.strokeStyle = `rgba(255,140,50,${0.55 + Math.sin(t * 3.2) * 0.2})`;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(x - 18, y + 8); ctx.lineTo(x - 10, y - 26); ctx.lineTo(x - 16, y - 52);
+  ctx.moveTo(x + 14, y + 10); ctx.lineTo(x + 8, y - 20); ctx.lineTo(x + 16, y - 46);
+  ctx.stroke();
+  // Crown of cinder spikes.
+  ctx.fillStyle = boss.flash > 0 ? '#fff3da' : '#3d2b47';
+  for (let i = -2; i <= 2; i++) {
+    const hgt = 22 - Math.abs(i) * 4;
+    ctx.beginPath();
+    ctx.moveTo(x + i * 11 - 5, y - 106);
+    ctx.lineTo(x + i * 11, y - 106 - hgt);
+    ctx.lineTo(x + i * 11 + 5, y - 106);
+    ctx.closePath(); ctx.fill();
+  }
+  // Burning eyes and a furnace mouth — readable across the whole clearing.
+  ctx.fillStyle = '#ffb36b';
+  ctx.shadowColor = '#ff8c3b';
+  ctx.shadowBlur = 22;
+  ctx.beginPath(); ctx.arc(x - 11, y - 94, 5.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 11, y - 94, 5.4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ff7a3d';
+  ctx.beginPath(); ctx.ellipse(x, y - 78, 9, 4.6 + Math.sin(t * 4.4) * 1.2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+  // Long claw arms, reaching.
+  ctx.strokeStyle = body;
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  const reach = Math.sin(t * 2.6 + boss.bob) * 6;
+  ctx.beginPath(); ctx.moveTo(x - 32, y - 62); ctx.lineTo(x - 52, y - 30 + reach); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + 32, y - 62); ctx.lineTo(x + 52, y - 30 - reach); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,180,110,0.85)';
+  ctx.lineWidth = 2.4;
+  for (const sgn of [-1, 1]) {
+    const hx2 = x + sgn * 52, hy2 = y - 30 + (sgn < 0 ? reach : -reach);
+    for (let c = -1; c <= 1; c++) {
+      ctx.beginPath(); ctx.moveTo(hx2, hy2); ctx.lineTo(hx2 + sgn * 7 + c * 3, hy2 + 9); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawRabbit(ctx, a, t) {
+  const hopY = -Math.abs(Math.sin(a.hop)) * 6;
+  const x = a.x, y = a.y + hopY;
+  ctx.save();
+  ctx.globalAlpha = a.alpha;
+  ctx.fillStyle = 'rgba(0,0,0,0.24)';
+  ctx.beginPath(); ctx.ellipse(a.x, a.y + 3, 11, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#d8cdb8';
+  ctx.beginPath(); ctx.ellipse(x, y - 7, 11, 7.4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + a.face * 9, y - 12, 5.2, 0, Math.PI * 2); ctx.fill();
+  // Tall ears — a rabbit, unmistakably, never a wraith.
+  ctx.strokeStyle = '#d8cdb8';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x + a.face * 8, y - 16); ctx.lineTo(x + a.face * 6, y - 27); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + a.face * 11, y - 16); ctx.lineTo(x + a.face * 12, y - 27); ctx.stroke();
+  ctx.fillStyle = '#fff6e6';
+  ctx.beginPath(); ctx.arc(x - a.face * 11, y - 9, 3.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#3a2c20';
+  ctx.beginPath(); ctx.arc(x + a.face * 11, y - 13, 1.2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  void t;
+}
+
+function drawDeer(ctx, a, t) {
+  const x = a.x, y = a.y;
+  const trot = Math.sin(a.step) * 3.4;
+  const graze = a.grazeT > 0;
+  ctx.save();
+  ctx.globalAlpha = a.alpha;
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  ctx.beginPath(); ctx.ellipse(x, y + 4, 20, 5.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#8a6f52';
+  ctx.lineWidth = 3.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - 12, y - 10); ctx.lineTo(x - 13 + trot, y + 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + 11, y - 10); ctx.lineTo(x + 12 - trot, y + 2); ctx.stroke();
+  ctx.fillStyle = '#b08d63';
+  ctx.beginPath(); ctx.ellipse(x, y - 17, 21, 10.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#c4a075';
+  ctx.beginPath(); ctx.ellipse(x - 4, y - 19, 12, 7, 0, 0, Math.PI * 2); ctx.fill();
+  // Neck and antlered head; grazing lowers it to the ash grass.
+  const hx = x + a.face * 22, hy = graze ? y - 8 : y - 28;
+  ctx.strokeStyle = '#b08d63';
+  ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(x + a.face * 15, y - 20); ctx.lineTo(hx, hy + 4); ctx.stroke();
+  ctx.fillStyle = '#c4a075';
+  ctx.beginPath(); ctx.ellipse(hx + a.face * 3, hy, 7.4, 5.4, a.face * 0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#e2d3b4';
+  ctx.lineWidth = 2;
+  for (const s of [0, 1]) {
+    const bx = hx - a.face * 2 + s * 4 * a.face;
+    ctx.beginPath();
+    ctx.moveTo(bx, hy - 4);
+    ctx.lineTo(bx - a.face * 2, hy - 13);
+    ctx.lineTo(bx + a.face * 3, hy - 17);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#3a2c20';
+  ctx.beginPath(); ctx.arc(hx + a.face * 6, hy - 1, 1.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#8a6f52';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x - a.face * 20, y - 20); ctx.lineTo(x - a.face * 24, y - 13 + Math.sin(t * 5) * 1.6); ctx.stroke();
+  ctx.restore();
+}
+
 function drawPickup(ctx, pk, t) {
   const bob = Math.sin(t * 4 + pk.x * 0.05) * 2.4;
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
@@ -575,13 +871,28 @@ export function createRenderer(canvas) {
     const t = state.time;
     ctx.save();
     ctx.translate(-cam.x, -cam.y);
-    for (const v of state.world.vents) drawVent(ctx, v, t);
+    for (const pond of state.world.ponds) drawPond(ctx, pond, t);
     const drawables = [];
-    for (const n of state.world.nodes) drawables.push({ y: n.y, draw: () => (n.kind === 'tree' ? drawTree(ctx, n, t) : n.kind === 'rock' ? drawRock(ctx, n) : drawBush(ctx, n, t)) });
+    for (const n of state.world.nodes) {
+      drawables.push({
+        y: n.y,
+        draw: () => (n.kind === 'tree' ? drawTree(ctx, n, t)
+          : n.kind === 'rock' ? drawRock(ctx, n)
+            : n.kind === 'vent' ? drawVent(ctx, n, t)
+              : drawBush(ctx, n, t)),
+      });
+    }
     for (const w of state.walls) drawables.push({ y: w.y, draw: () => drawWall(ctx, w) });
+    for (const s of state.shelters) drawables.push({ y: s.y, draw: () => drawShelter(ctx, s) });
+    for (const sn of state.snares) drawables.push({ y: sn.y, draw: () => drawSnare(ctx, sn) });
     if (state.fire) drawables.push({ y: state.fire.y, draw: () => drawFire(ctx, state.fire, t) });
     for (const pk of state.pickups) drawables.push({ y: pk.y, draw: () => drawPickup(ctx, pk, t) });
-    for (const e of state.enemies) drawables.push({ y: e.y, draw: () => (e.kind === 'wraith' ? drawWraith(ctx, e, t) : drawHound(ctx, e, t)) });
+    for (const a of state.wildlife) {
+      if (a.alpha <= 0.02) continue;
+      drawables.push({ y: a.y, draw: () => (a.kind === 'rabbit' ? drawRabbit(ctx, a, t) : drawDeer(ctx, a, t)) });
+    }
+    for (const e of state.enemies) drawables.push({ y: e.y, draw: () => (e.kind === 'hound' ? drawHound(ctx, e, t) : drawWraith(ctx, e, t)) });
+    if (state.boss) drawables.push({ y: state.boss.y, draw: () => drawMatriarch(ctx, state.boss, t) });
     drawables.push({ y: state.player.y, draw: () => drawPlayer(ctx, state.player, t) });
     drawables.sort((a, b) => a.y - b.y);
     for (const d of drawables) d.draw();
@@ -642,13 +953,16 @@ export function createRenderer(canvas) {
       };
       const lightR = fireLightRadius(state.fire);
       if (state.fire && lightR > 0) hole(state.fire.x, state.fire.y - 14, lightR, 0.96);
-      hole(state.player.x, state.player.y - 22, 105, 0.8);
-      for (const v of state.world.vents) hole(v.x, v.y, 56 * v.size, 0.5);
+      const torchLit = state.player.torchT > 0;
+      hole(state.player.x, state.player.y - 22, torchLit ? 185 : 105, torchLit ? 0.92 : 0.8);
+      const eruption = state.weather && state.weather.kind === 'eruption';
+      for (const v of state.world.vents) hole(v.x, v.y, (eruption ? 96 : 56) * v.size, eruption ? 0.72 : 0.5);
       // Creature eyes are emissive: each pair punches a small halo through the night so a threat never hides inside the darkness overlay.
       for (const e of state.enemies) {
-        if (e.kind === 'wraith') hole(e.x, e.y - 36 + Math.sin(e.bob) * 3.4, 38, 0.6);
-        else hole(e.x + (e.vx >= 0 ? 20 : -20), e.y - 20, 34, 0.62);
+        if (e.kind === 'hound') hole(e.x + (e.vx >= 0 ? 20 : -20), e.y - 20, 34, 0.62);
+        else hole(e.x, e.y - 36 + Math.sin(e.bob) * 3.4, e.kind === 'wraithlet' ? 26 : 38, 0.6);
       }
+      if (state.boss) hole(state.boss.x, state.boss.y - 94 + Math.sin(state.boss.bob) * 4.5, 74, 0.72);
       dctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(dark, 0, 0);
       // Additive warm glow over the lit pools.
@@ -663,8 +977,29 @@ export function createRenderer(canvas) {
         ctx.beginPath(); ctx.arc(sx, sy, rad, 0, Math.PI * 2); ctx.fill();
       };
       if (state.fire && lightR > 0) glow(state.fire.x, state.fire.y - 16, lightR * 0.9, 0.16 + Math.sin(state.time * 11) * 0.02);
-      glow(state.player.x, state.player.y - 24, 60, 0.07);
+      glow(state.player.x, state.player.y - 24, state.player.torchT > 0 ? 150 : 60, state.player.torchT > 0 ? 0.14 : 0.07);
+      if (state.boss) glow(state.boss.x, state.boss.y - 60, 130, 0.08);
       ctx.restore();
+    }
+    // Night weather, screen-space: ash storms rake the frame with slanted
+    // streaks; eruptions breathe an orange pulse from the horizon.
+    if (state.weather && state.weather.kind === 'ash-storm') {
+      ctx.strokeStyle = 'rgba(230,218,195,0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = 0; i < 46; i++) {
+        const seed = i * 137.5;
+        const speed = 340 + (i % 5) * 46;
+        const x = ((seed + state.time * speed) % (VIEW_W + 160)) - 80;
+        const y = ((seed * 1.7 + state.time * speed * 0.62) % (VIEW_H + 80)) - 40;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 26, y + 16);
+      }
+      ctx.stroke();
+    } else if (state.weather && state.weather.kind === 'eruption') {
+      const pulse = 0.05 + Math.sin(state.time * 2.6) * 0.025;
+      ctx.fillStyle = `rgba(255,110,40,${pulse})`;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
     // Drifting ash weather, screen-space, always falling.
     ctx.fillStyle = 'rgba(235,225,205,0.5)';
@@ -692,36 +1027,139 @@ export function createRenderer(canvas) {
 
   function drawThreatMarkers(state) {
     const cam = state.cam;
-    for (const e of state.enemies) {
+    const threats = state.boss ? [...state.enemies, state.boss] : state.enemies;
+    for (const e of threats) {
       const sx = e.x - cam.x, sy = e.y - cam.y;
       if (sx > -20 && sx < VIEW_W + 20 && sy > -20 && sy < VIEW_H + 20) continue;
       const mx = clamp(sx, 26, VIEW_W - 26);
       const my = clamp(sy, 26, VIEW_H - 26);
+      const isBoss = e.kind === 'matriarch';
       ctx.fillStyle = 'rgba(20,12,20,0.8)';
-      ctx.beginPath(); ctx.arc(mx, my, 11, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = e.kind === 'wraith' ? '#7fd4ff' : '#ff8c3b';
+      ctx.beginPath(); ctx.arc(mx, my, isBoss ? 15 : 11, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = isBoss ? '#ff4a3d' : e.kind === 'hound' ? '#ff8c3b' : '#7fd4ff';
       ctx.lineWidth = 1.6;
       ctx.stroke();
-      ctx.fillStyle = e.kind === 'wraith' ? '#aee9ff' : '#ff6a4e';
+      ctx.fillStyle = isBoss ? '#ffb36b' : e.kind === 'hound' ? '#ff6a4e' : '#aee9ff';
       ctx.beginPath(); ctx.arc(mx - 3.4, my, 1.9, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(mx + 3.4, my, 1.9, 0, Math.PI * 2); ctx.fill();
     }
   }
 
+  function drawMinimap(state) {
+    const mx = 16, my = 206, mw = 262, mh = 132;
+    panel(ctx, mx, my, mw, mh);
+    ctx.fillStyle = '#ffb36b';
+    ctx.font = `800 11px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('ASHFALL MAP', mx + 12, my + 15);
+    ctx.fillStyle = TEXT_DIM;
+    ctx.font = `600 9.5px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillText('● you  ● fire  ● boss', mx + mw - 12, my + 15);
+    const ix = mx + 10, iy = my + 24, iw = mw - 20, ih = mh - 34;
+    ctx.fillStyle = 'rgba(12,9,7,0.75)';
+    roundRect(ctx, ix, iy, iw, ih, 5);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(176,122,69,0.6)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    const toX = (wx) => ix + (wx / WORLD_W) * iw;
+    const toY = (wy) => iy + (wy / WORLD_H) * ih;
+    // Viewport window
+    ctx.strokeStyle = 'rgba(243,227,194,0.35)';
+    ctx.strokeRect(toX(state.cam.x), toY(state.cam.y), (VIEW_W / WORLD_W) * iw, (VIEW_H / WORLD_H) * ih);
+    for (const pond of state.world.ponds) {
+      ctx.fillStyle = '#4aa3d8';
+      ctx.beginPath(); ctx.arc(toX(pond.x), toY(pond.y), 3.4, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const v of state.world.vents) {
+      if (v.hp <= 0) continue;
+      ctx.fillStyle = '#ff9a3d';
+      ctx.beginPath(); ctx.arc(toX(v.x), toY(v.y), 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const s of state.shelters) {
+      ctx.fillStyle = '#c98d54';
+      ctx.fillRect(toX(s.x) - 2.4, toY(s.y) - 2.4, 4.8, 4.8);
+    }
+    if (state.fire && state.fire.fuel > 0) {
+      ctx.fillStyle = '#ffb36b';
+      ctx.shadowColor = '#ff8c3b';
+      ctx.shadowBlur = 7;
+      ctx.beginPath(); ctx.arc(toX(state.fire.x), toY(state.fire.y), 3.6, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    for (const e of state.enemies) {
+      ctx.fillStyle = e.kind === 'hound' ? '#ff8a6e' : '#aee9ff';
+      ctx.beginPath(); ctx.arc(toX(e.x), toY(e.y), 2.1, 0, Math.PI * 2); ctx.fill();
+    }
+    if (state.boss) {
+      const pulse = 4 + Math.sin(state.time * 6) * 1.2;
+      ctx.fillStyle = '#ff4a3d';
+      ctx.shadowColor = '#ff4a3d';
+      ctx.shadowBlur = 10;
+      ctx.beginPath(); ctx.arc(toX(state.boss.x), toY(state.boss.y), pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2a1c12';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(toX(state.player.x), toY(state.player.y), 3.8, 0, Math.PI * 2); ctx.fill();
+    ctx.stroke();
+  }
+
+  function drawBossBar(state) {
+    const info = matriarchHealthBar(state);
+    if (!info) return;
+    const w = 440, x = (VIEW_W - w) / 2, y = 80;
+    panel(ctx, x, y, w, 40);
+    ctx.fillStyle = '#ffb36b';
+    ctx.font = `800 13px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(info.name, VIEW_W / 2, y + 14);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    roundRect(ctx, x + 14, y + 23, w - 28, 11, 4);
+    ctx.fill();
+    const grad = ctx.createLinearGradient(x, y, x, y + 40);
+    grad.addColorStop(0, '#ff7a3d');
+    grad.addColorStop(1, '#c23a2e');
+    ctx.fillStyle = grad;
+    roundRect(ctx, x + 15, y + 24, (w - 30) * info.frac, 9, 3);
+    ctx.fill();
+    ctx.fillStyle = TEXT;
+    ctx.font = `700 10.5px ${FONT}`;
+    ctx.fillText(`${info.hp} / ${info.maxHp}`, VIEW_W / 2, y + 29);
+  }
+
   function drawHud(state) {
     const p = state.player;
-    // Health & hunger panel
-    panel(ctx, 16, 14, 252, 86);
+    // Survival panel: four labelled bars with numbers.
+    panel(ctx, 16, 14, 262, 126);
     ctx.fillStyle = TEXT;
     ctx.font = `800 13px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('EMBERFALL', 28, 30);
+    ctx.fillText('EMBERFALL', 28, 29);
     ctx.fillStyle = TEXT_DIM;
     ctx.font = `600 10.5px ${FONT}`;
-    ctx.fillText(`SCORE ${state.score}`, 196, 30);
-    bar(ctx, 28, 42, 228, 19, p.hp / p.maxHp, '#e0524a', '♥ HEALTH', p.hp);
-    bar(ctx, 28, 66, 228, 19, p.hunger / p.maxHunger, '#e8a33d', '◆ HUNGER', p.hunger);
+    ctx.textAlign = 'right';
+    ctx.fillText(`SCORE ${state.score}`, 266, 29);
+    ctx.textAlign = 'left';
+    bar(ctx, 28, 40, 238, 18, p.hp / p.maxHp, '#e0524a', '♥ HEALTH', p.hp);
+    bar(ctx, 28, 62, 238, 18, p.hunger / p.maxHunger, '#e8a33d', '◆ HUNGER', p.hunger);
+    bar(ctx, 28, 84, 238, 18, p.thirst / p.maxThirst, '#4aa3d8', '● THIRST', p.thirst);
+    bar(ctx, 28, 106, 238, 18, p.warmth / p.maxWarmth, '#ff8c3b', '▲ WARMTH', p.warmth);
+    // Night tracker + active weather event, under the survival bars.
+    panel(ctx, 16, 148, 262, 50);
+    const nightsDone = clamp(state.day - 1, 0, 5);
+    const dots = ('●'.repeat(nightsDone) + '○'.repeat(5 - nightsDone)).split('').join(' ');
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffd98a';
+    ctx.font = `800 13px ${FONT}`;
+    ctx.fillText(`SURVIVE 5 NIGHTS  ${dots}`, 28, 164);
+    ctx.fillStyle = state.weather && state.weather.kind !== 'calm' ? '#ffb36b' : TEXT_DIM;
+    ctx.font = `700 11.5px ${FONT}`;
+    ctx.fillText(`EVENT: ${state.weather ? state.weather.label : 'ASHFALL CALM'}`, 28, 184);
+    drawMinimap(state);
     // Day dial
     panel(ctx, VIEW_W / 2 - 104, 14, 208, 58);
     ctx.fillStyle = TEXT;
@@ -741,6 +1179,7 @@ export function createRenderer(canvas) {
       ctx.fillStyle = 'rgba(30,21,15,0.9)';
       ctx.beginPath(); ctx.arc(ax + 2.6, ay - 10, 4.2, 0, Math.PI * 2); ctx.fill();
     }
+    drawBossBar(state);
     // Objective
     panel(ctx, VIEW_W - 292, 14, 276, 58);
     ctx.fillStyle = '#ffb36b';
@@ -766,7 +1205,7 @@ export function createRenderer(canvas) {
       ctx.fillStyle = TEXT_DIM;
       ctx.font = `700 9.5px ${FONT}`;
       ctx.textAlign = 'center';
-      const SHORT = { wood: 'WOOD', stone: 'STONE', berry: 'BERRIES', cooked: 'COOKED', axe: 'AXE' };
+      const SHORT = { wood: 'WOOD', stone: 'STONE', berry: 'BERRIES', cooked: 'COOKED', ember: 'EMBER', axe: 'AXE' };
       ctx.fillText(SHORT[slot.item], slot.x + slot.w / 2, slot.y + 46);
       ctx.fillStyle = TEXT;
       ctx.font = `800 13px ${FONT}`;
@@ -778,13 +1217,23 @@ export function createRenderer(canvas) {
       ctx.font = `700 10px ${FONT}`;
       ctx.fillText(String(HOTBAR.indexOf(slot.item) + 1), slot.x + 6, slot.y + 13);
     }
+    // Torch countdown + Ember Blade ownership, above the hotbar.
+    if (p.torchT > 0 || p.inv.blade > 0) {
+      ctx.fillStyle = '#ffb36b';
+      ctx.font = `800 12px ${FONT}`;
+      ctx.textAlign = 'center';
+      const tags = [];
+      if (p.torchT > 0) tags.push(`TORCH ${Math.ceil(p.torchT)}s`);
+      if (p.inv.blade > 0) tags.push('EMBER BLADE');
+      ctx.fillText(tags.join('   ·   '), VIEW_W / 2, VIEW_H - 94);
+    }
     // Controls hint
     ctx.fillStyle = 'rgba(243,227,194,0.85)';
-    ctx.font = `600 11.5px ${FONT}`;
+    ctx.font = `600 11px ${FONT}`;
     ctx.textAlign = 'left';
-    ctx.fillText('WASD move · Shift sprint · Click / E gather & fight · C craft · F eat · 1–5 / wheel select', 16, VIEW_H - 20);
+    ctx.fillText('WASD move · Click/E gather & fight · C craft · F eat · 1–6 select', 16, VIEW_H - 11);
     ctx.textAlign = 'right';
-    ctx.fillText(`Kills ${p.kills} · Gathered ${p.gathered}`, VIEW_W - 16, VIEW_H - 20);
+    ctx.fillText(`Kills ${p.kills} · Gathered ${p.gathered}`, VIEW_W - 16, VIEW_H - 11);
     // Banner
     if (state.bannerT > 0) {
       const a = clamp(state.bannerT / 0.6, 0, 1);
@@ -795,8 +1244,8 @@ export function createRenderer(canvas) {
       ctx.textAlign = 'center';
       ctx.strokeStyle = 'rgba(20,12,6,0.9)';
       ctx.lineWidth = 5;
-      ctx.strokeText(state.banner, VIEW_W / 2, 116);
-      ctx.fillText(state.banner, VIEW_W / 2, 116);
+      ctx.strokeText(state.banner, VIEW_W / 2, 142);
+      ctx.fillText(state.banner, VIEW_W / 2, 142);
       ctx.restore();
     }
     if (state.craftOpen) drawCraft(state);
@@ -818,41 +1267,42 @@ export function createRenderer(canvas) {
   }
 
   function drawCraft(state) {
-    const w = 330, h = 44 + RECIPES.length * 62 + 30;
-    const x = VIEW_W - w - 18, y = 120;
+    const w = 336, h = 42 + RECIPES.length * 44 + 24;
+    const x = VIEW_W - w - 18, y = 78;
     panel(ctx, x, y, w, h);
     ctx.fillStyle = '#ffb36b';
     ctx.font = `800 15px ${FONT}`;
     ctx.textAlign = 'left';
-    ctx.fillText('CRAFT & BUILD', x + 14, y + 22);
+    ctx.fillText('CRAFT & BUILD', x + 14, y + 20);
     ctx.fillStyle = TEXT_DIM;
     ctx.font = `600 11px ${FONT}`;
-    ctx.fillText('Click a recipe or press its number', x + 14, y + 38);
+    ctx.fillText('Click a recipe or press its number (1–8)', x + 14, y + 36);
     for (const [i, r] of craftRects().entries()) {
       const recipe = r.recipe;
       const afford = canAfford(state.player, recipe);
       const fireOk = recipe.id !== 'cook' || nearFire(state);
-      ctx.fillStyle = afford && fireOk ? 'rgba(84,54,28,0.9)' : 'rgba(40,30,22,0.7)';
+      const owned = (recipe.id === 'axe' && state.player.inv.axe > 0) || (recipe.id === 'blade' && state.player.inv.blade > 0);
+      ctx.fillStyle = afford && fireOk && !owned ? 'rgba(84,54,28,0.9)' : 'rgba(40,30,22,0.7)';
       roundRect(ctx, r.x, r.y, r.w, r.h, 7);
       ctx.fill();
-      ctx.strokeStyle = afford && fireOk ? '#ffb36b' : 'rgba(176,122,69,0.5)';
+      ctx.strokeStyle = afford && fireOk && !owned ? '#ffb36b' : 'rgba(176,122,69,0.5)';
       ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.fillStyle = TEXT;
-      ctx.font = `800 13.5px ${FONT}`;
-      ctx.fillText(`${i + 1}. ${recipe.name}`, r.x + 10, r.y + 17);
+      ctx.font = `800 13px ${FONT}`;
+      ctx.fillText(`${i + 1}. ${recipe.name}${owned ? '  ✓' : ''}`, r.x + 10, r.y + 15);
       ctx.fillStyle = afford ? '#a8d66a' : '#e08a7a';
-      ctx.font = `700 12px ${FONT}`;
+      ctx.font = `700 11.5px ${FONT}`;
       ctx.textAlign = 'right';
-      ctx.fillText(costText(recipe), r.x + r.w - 10, r.y + 17);
+      ctx.fillText(costText(recipe), r.x + r.w - 10, r.y + 15);
       ctx.textAlign = 'left';
       ctx.fillStyle = TEXT_DIM;
-      ctx.font = `600 11px ${FONT}`;
-      ctx.fillText(recipe.id === 'cook' && !fireOk ? 'Stand by a lit campfire to cook.' : recipe.blurb, r.x + 10, r.y + 36);
+      ctx.font = `600 10.5px ${FONT}`;
+      ctx.fillText(recipe.id === 'cook' && !fireOk ? 'Stand by a lit campfire to cook.' : recipe.blurb, r.x + 10, r.y + 30);
     }
     ctx.fillStyle = TEXT_DIM;
     ctx.font = `600 11px ${FONT}`;
-    ctx.fillText('Walls & fires are placed where you aim.  C closes.', x + 14, y + h - 12);
+    ctx.fillText('Builds are placed where you aim.  C closes.', x + 14, y + h - 10);
   }
 
   function drawTitle(state) {
@@ -874,11 +1324,11 @@ export function createRenderer(canvas) {
     const lines = [
       'WASD / Arrows — move        Mouse — aim',
       'Click or E — gather & fight   C — craft & build',
-      'F — eat selected food        1–5 — hotbar',
+      'F — eat selected food        1–6 — hotbar',
       'E by the fire — feed it wood',
       '',
-      'Raw berries can sour your stomach. Cook them.',
-      'Spend wood on walls, or save it for the flames.',
+      'Drink at ash ponds. Stay warm by fire, shelter, torch.',
+      'Harvest embers at vents. Night 3: the Matriarch rises.',
     ];
     lines.forEach((line, i) => ctx.fillText(line, VIEW_W / 2, 262 + i * 20));
     const pulse = 0.72 + Math.sin(state.time * 3.4) * 0.28;

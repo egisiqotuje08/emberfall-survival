@@ -1,25 +1,30 @@
 // player.js — the Emberfall survivor: movement, swinging tools, gathering,
-// hunger and health, and the small five-slot inventory the HUD shows.
+// hunger, thirst and warmth, and the six-slot inventory the HUD shows.
 
 import { clamp, dist2 } from './rng.js';
 import { WORLD_W, WORLD_H } from './world.js';
+import { damageMatriarch } from './boss.js';
+import { weatherWarmthDrain } from './weather.js';
 
 export const ITEMS = {
   wood: { name: 'Wood', color: '#b07a45' },
   stone: { name: 'Stone', color: '#9aa3ad' },
   berry: { name: 'Berries', color: '#d6455a' },
   cooked: { name: 'Cooked berries', color: '#e07b4f' },
+  ember: { name: 'Ember', color: '#ff9a3d' },
   axe: { name: 'Stone axe', color: '#c8cfd6' },
 };
-export const HOTBAR = ['wood', 'stone', 'berry', 'cooked', 'axe'];
+export const HOTBAR = ['wood', 'stone', 'berry', 'cooked', 'ember', 'axe'];
 
 export function createPlayer(x, y) {
   return {
     x, y, vx: 0, vy: 0, r: 15,
     hp: 100, maxHp: 100, hunger: 82, maxHunger: 100,
+    thirst: 84, maxThirst: 100, warmth: 86, maxWarmth: 100,
     face: 1, aim: 0, walkPhase: 0, moving: false,
     swingT: 0, swingCooldown: 0, hurtT: 0, hurtCooldown: 0, eatT: 0,
-    inv: { wood: 0, stone: 0, berry: 0, cooked: 0, axe: 0 },
+    torchT: 0, drinkT: 0,
+    inv: { wood: 0, stone: 0, berry: 0, cooked: 0, ember: 0, axe: 0, blade: 0 },
     selected: 0, gathered: 0, kills: 0, dead: false,
   };
 }
@@ -79,36 +84,44 @@ const NODE_YIELD = {
   tree: (hasAxe) => ({ item: 'wood', n: hasAxe ? 4 : 3, hits: hasAxe ? 2 : 3, color: '#c98d54' }),
   rock: (hasAxe) => ({ item: 'stone', n: hasAxe ? 4 : 3, hits: hasAxe ? 2 : 3, color: '#aab4bf' }),
   bush: (hasAxe) => ({ item: 'berry', n: hasAxe ? 3 : 2, hits: 1, color: '#d6455a' }),
+  vent: (hasAxe) => ({ item: 'ember', n: hasAxe ? 3 : 2, hits: 2, color: '#ff9a3d' }),
 };
 
 export function swingTool(state, fx, sfx) {
   const p = state.player;
   if (p.swingCooldown > 0 || p.dead) return;
+  const hasBlade = p.inv.blade > 0;
   p.swingT = 0.24;
-  p.swingCooldown = p.inv.axe > 0 ? 0.3 : 0.42;
+  p.swingCooldown = hasBlade ? 0.26 : p.inv.axe > 0 ? 0.3 : 0.42;
   sfx.swing();
-  const reach = 58;
+  const reach = hasBlade ? 68 : 58;
   const tx = p.x + Math.cos(p.aim) * reach;
   const ty = p.y + Math.sin(p.aim) * reach - 8;
+  // The Ember Blade bites the Matriarch hardest of all.
+  if (state.boss && dist2(tx, ty, state.boss.x, state.boss.y - 30) < 74 * 74) {
+    damageMatriarch(state, hasBlade ? 26 : p.inv.axe > 0 ? 13 : 6, fx, sfx);
+    return;
+  }
   // Enemies first: a swing that lands on a creature should feel like a hit.
   let hitSomething = false;
   for (const e of state.enemies) {
     if (dist2(tx, ty, e.x, e.y - 10) < 46 * 46) {
-      const dmg = p.inv.axe > 0 ? 13 : 6;
+      const dmg = hasBlade ? 26 : p.inv.axe > 0 ? 13 : 6;
+      const knock = hasBlade ? 330 : 170; // the blade drives wraiths far back
       e.hp -= dmg;
       e.flash = 0.14;
       const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
-      e.vx += ((e.x - p.x) / d) * 170;
-      e.vy += ((e.y - p.y) / d) * 170;
+      e.vx += ((e.x - p.x) / d) * knock;
+      e.vy += ((e.y - p.y) / d) * knock;
       fx.floater(e.x, e.y - 44, `-${dmg}`, '#ffd9a0', 15);
-      fx.burst(e.x, e.y - 16, 7, e.kind === 'wraith' ? '#9fd8ff' : '#ff9a5c', 150, 0.35);
+      fx.burst(e.x, e.y - 16, 7, e.kind === 'hound' ? '#ff9a5c' : '#9fd8ff', 150, 0.35);
       sfx.hit();
       hitSomething = true;
       if (e.hp <= 0 && !e.counted) {
         e.counted = true;
         p.kills++;
-        fx.burst(e.x, e.y - 14, 22, e.kind === 'wraith' ? '#bfe9ff' : '#ffb36b', 210, 0.7);
-        fx.floater(e.x, e.y - 52, e.kind === 'wraith' ? 'WRAITH BANISHED' : 'HOUND DOWN', '#ffe9c4', 14);
+        fx.burst(e.x, e.y - 14, 22, e.kind === 'hound' ? '#ffb36b' : '#bfe9ff', 210, 0.7);
+        fx.floater(e.x, e.y - 52, e.kind === 'hound' ? 'HOUND DOWN' : e.kind === 'wraithlet' ? 'WRAITHLET POPPED' : 'WRAITH BANISHED', '#ffe9c4', 14);
         if (e.kind === 'hound') state.pickups.push({ item: 'berry', n: 1, x: e.x, y: e.y, vx: 0, vy: 0, t: 0 });
       }
     }
@@ -129,9 +142,9 @@ export function swingTool(state, fx, sfx) {
   fx.burst(best.x, best.y - 22, 9, spec.color, 160, 0.45);
   if (best.kind === 'tree') sfx.chop(); else if (best.kind === 'rock') sfx.clink(); else sfx.pick();
   if (best.hp <= 0) {
-    best.regrow = best.kind === 'bush' ? 42 : 95;
+    best.regrow = best.kind === 'bush' ? 42 : best.kind === 'vent' ? 60 : 95;
     state.pickups.push({ item: spec.item, n: spec.n, x: best.x + 8, y: best.y + 4, vx: 30, vy: 10, t: 0 });
-    fx.floater(best.x, best.y - 52, best.kind === 'tree' ? 'TIMBER!' : best.kind === 'rock' ? 'CRACKED!' : 'PICKED!', '#ffe9c4', 14);
+    fx.floater(best.x, best.y - 52, best.kind === 'tree' ? 'TIMBER!' : best.kind === 'rock' ? 'CRACKED!' : best.kind === 'vent' ? 'EMBERS HARVESTED!' : 'PICKED!', '#ffe9c4', 14);
   }
 }
 
@@ -139,8 +152,8 @@ export function updatePlayer(state, input, dt, fx, sfx, rng) {
   const p = state.player;
   if (p.dead) return;
   const ax = input.axisX(), ay = input.axisY();
-  const sprinting = (input.down('ShiftLeft') || input.down('ShiftRight')) && p.hunger > 4 && (ax || ay);
-  const speed = 178 * (p.hunger <= 0 ? 0.72 : 1) * (sprinting ? 1.38 : 1);
+  const sprinting = (input.down('ShiftLeft') || input.down('ShiftRight')) && p.hunger > 4 && p.thirst > 4 && (ax || ay);
+  const speed = 178 * (p.hunger <= 0 ? 0.72 : 1) * (p.warmth < 20 ? 0.86 : 1) * (sprinting ? 1.38 : 1);
   p.sprinting = sprinting;
   const len = Math.hypot(ax, ay) || 1;
   const tx = (ax / len) * speed * (ax || ay ? 1 : 0);
@@ -176,6 +189,43 @@ export function updatePlayer(state, input, dt, fx, sfx, rng) {
   if (p.hunger > 62 && p.hp < p.maxHp) p.hp = clamp(p.hp + dt * 1.1, 0, p.maxHp);
   if (p.hunger <= 0) {
     p.hp = Math.max(0, p.hp - dt * 1.6);
+    if (p.hp <= 0) p.dead = true;
+  }
+  // Thirst drains faster than hunger; standing by an ash pond refills it.
+  p.thirst = clamp(p.thirst - dt * (100 / 210) * (p.sprinting ? 1.5 : 1), 0, p.maxThirst);
+  let drinking = false;
+  for (const pond of state.world.ponds) {
+    if (dist2(p.x, p.y, pond.x, pond.y) < (pond.r + 26) * (pond.r + 26)) { drinking = true; break; }
+  }
+  if (drinking && p.thirst < p.maxThirst) {
+    p.thirst = clamp(p.thirst + dt * 34, 0, p.maxThirst);
+    p.drinkT -= dt;
+    if (p.drinkT <= 0) {
+      p.drinkT = 1.6;
+      fx.floater(p.x, p.y - 44, 'DRINKING… +THIRST', '#7ec8e8', 13);
+      fx.burst(p.x, p.y - 6, 4, '#7ec8e8', 60, 0.35);
+    }
+  }
+  if (p.thirst <= 0) {
+    p.hp = Math.max(0, p.hp - dt * 1.4);
+    if (p.hp <= 0) p.dead = true;
+  }
+  // Warmth: the night cold bites away from fire, shelter and torchlight.
+  const nearShelter = (state.shelters || []).some((s) => dist2(p.x, p.y, s.x, s.y) < 78 * 78);
+  if (p.torchT > 0) p.torchT = Math.max(0, p.torchT - dt);
+  if (state.phase.isNight || state.phase.isDusk) {
+    let warmthRate = state.phase.isNight ? -2.1 : -0.9;
+    warmthRate -= weatherWarmthDrain(state) * (nearShelter ? 0 : 1); // shelters are storm-proof
+    if (nearLitFire) warmthRate = 7;
+    else if (nearShelter) warmthRate = Math.max(warmthRate, 4.5);
+    else if (p.torchT > 0) warmthRate = Math.max(warmthRate, 2.6);
+    p.warmth = clamp(p.warmth + dt * warmthRate, 0, p.maxWarmth);
+  } else {
+    p.warmth = clamp(p.warmth + dt * 2.2, 0, p.maxWarmth);
+  }
+  if (nearShelter && p.hunger > 40 && p.hp < p.maxHp) p.hp = clamp(p.hp + dt * 0.7, 0, p.maxHp); // rest
+  if (p.warmth <= 0) {
+    p.hp = Math.max(0, p.hp - dt * 1.2);
     if (p.hp <= 0) p.dead = true;
   }
   // Pickups drift to the survivor and land in the hotbar.

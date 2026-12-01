@@ -1,23 +1,36 @@
-// enemies.js — Emberfall's night threats: wraiths that fear campfire light
-// and ash hounds that hunt at dusk. Firelight is the wall they cannot cross.
+// enemies.js — Emberfall's night threats: wraiths that fear campfire light,
+// ash hounds that hunt at dusk, and the Matriarch's wraithlets. Each night
+// the wraiths return tougher and faster — the stakes keep climbing.
 
 import { clamp, dist2 } from './rng.js';
 import { WORLD_W, WORLD_H } from './world.js';
 import { hurtPlayer } from './player.js';
+import { weatherSpeedMult } from './weather.js';
 
-export function makeWraith(x, y, rng) {
+export function makeWraith(x, y, rng, night = 1) {
+  const hp = 30 + (night - 1) * 9;
   return {
-    kind: 'wraith', x, y, vx: 0, vy: 0, hp: 30, maxHp: 30, r: 17,
-    speed: rng.range(52, 66), bob: rng.range(0, Math.PI * 2), flash: 0,
-    touchCooldown: 0, counted: false, fade: 0, orbit: rng.chance(0.5) ? 1 : -1,
+    kind: 'wraith', x, y, vx: 0, vy: 0, hp, maxHp: hp, r: 17,
+    speed: rng.range(52, 66) + (night - 1) * 4.5, bob: rng.range(0, Math.PI * 2), flash: 0,
+    touchCooldown: 0, counted: false, fade: 0, orbit: rng.chance(0.5) ? 1 : -1, slowT: 0, night,
   };
 }
 
-export function makeHound(x, y, rng) {
+export function makeWraithlet(x, y, rng, night = 1) {
+  const hp = 11 + (night - 1) * 2;
   return {
-    kind: 'hound', x, y, vx: 0, vy: 0, hp: 18, maxHp: 18, r: 14,
-    speed: rng.range(96, 118), bob: rng.range(0, Math.PI * 2), flash: 0,
-    touchCooldown: 0, counted: false, fade: 0, orbit: 1,
+    kind: 'wraithlet', x, y, vx: 0, vy: 0, hp, maxHp: hp, r: 11,
+    speed: rng.range(82, 98), bob: rng.range(0, Math.PI * 2), flash: 0,
+    touchCooldown: 0, counted: false, fade: 0, orbit: rng.chance(0.5) ? 1 : -1, slowT: 0, night,
+  };
+}
+
+export function makeHound(x, y, rng, night = 1) {
+  const hp = 18 + (night - 1) * 3;
+  return {
+    kind: 'hound', x, y, vx: 0, vy: 0, hp, maxHp: hp, r: 14,
+    speed: rng.range(96, 118) + (night - 1) * 3, bob: rng.range(0, Math.PI * 2), flash: 0,
+    touchCooldown: 0, counted: false, fade: 0, orbit: 1, slowT: 0, night,
   };
 }
 
@@ -27,7 +40,7 @@ function spawnAtEdge(state, maker, rng) {
   const dist = rng.range(430, 560);
   const x = clamp(p.x + Math.cos(ang) * dist, 30, WORLD_W - 30);
   const y = clamp(p.y + Math.sin(ang) * dist, 30, WORLD_H - 30);
-  state.enemies.push(maker(x, y, rng));
+  state.enemies.push(maker(x, y, rng, state.day));
 }
 
 export function updateSpawning(state, dt, rng) {
@@ -37,8 +50,8 @@ export function updateSpawning(state, dt, rng) {
   const hounds = state.enemies.filter((e) => e.kind === 'hound').length;
   if (phase.isNight && state.spawnTimer <= 0) {
     if (wraiths < 2 + state.day) spawnAtEdge(state, makeWraith, rng);
-    if (hounds < 1 && rng.chance(0.3)) spawnAtEdge(state, makeHound, rng);
-    state.spawnTimer = 6.5;
+    if (hounds < 1 + Math.floor(state.day / 2) && rng.chance(0.3)) spawnAtEdge(state, makeHound, rng);
+    state.spawnTimer = Math.max(4.2, 6.5 - state.day * 0.3);
   } else if (phase.isDusk && state.spawnTimer <= 0) {
     if (hounds < 2) spawnAtEdge(state, makeHound, rng);
     state.spawnTimer = 9;
@@ -70,11 +83,12 @@ export function updateEnemies(state, dt, fx, sfx) {
     }
     const dx = p.x - e.x, dy = (p.y - 8) - e.y;
     const d = Math.hypot(dx, dy) || 1;
-    let speed = e.speed;
+    let speed = e.speed * weatherSpeedMult(state, e);
+    if (e.slowT > 0) { e.slowT -= dt; speed *= 0.35; } // snared
     let dirX = dx / d, dirY = dy / d;
     if (fire && lightR > 0) {
       const fd = Math.hypot(e.x - fire.x, e.y - fire.y);
-      if (e.kind === 'wraith' && fd < lightR + 26) {
+      if ((e.kind === 'wraith' || e.kind === 'wraithlet') && fd < lightR + 26) {
         // Held at the firelight's edge, circling for a gap in the flame.
         const edge = lightR + 18;
         const radial = (fd - edge) / 26;
@@ -109,7 +123,9 @@ export function updateEnemies(state, dt, fx, sfx) {
     e.x = clamp(e.x + e.vx * dt, 18, WORLD_W - 18);
     e.y = clamp(e.y + e.vy * dt, 18, WORLD_H - 18);
     if (dist2(e.x, e.y, p.x, p.y - 8) < 30 * 30 && e.touchCooldown <= 0) {
-      if (hurtPlayer(p, e.kind === 'wraith' ? 9 : 6, fx, e.x, e.y)) {
+      const enraged = state.weather && state.weather.kind === 'eruption' ? 2 : 0;
+      const dmg = (e.kind === 'wraith' ? 9 : e.kind === 'wraithlet' ? 5 : 6) + enraged;
+      if (hurtPlayer(p, dmg, fx, e.x, e.y)) {
         sfx.hurt();
         e.touchCooldown = 0.9;
       }
