@@ -410,12 +410,12 @@ function drawWraith(ctx, e, t) {
   const x = e.x, y = e.y + bobY;
   ctx.save();
   ctx.translate(e.x, e.y);
-  ctx.scale(1.18, 1.18);
+  ctx.scale(1.34, 1.34);
   ctx.translate(-e.x, -e.y);
   ctx.globalAlpha = fade;
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
   ctx.beginPath(); ctx.ellipse(e.x, e.y + 8, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
-  const body = e.flash > 0 ? '#d9f2ff' : '#1c2438';
+  const body = e.flash > 0 ? '#d9f2ff' : '#232f4d';
   ctx.fillStyle = body;
   ctx.beginPath();
   ctx.moveTo(x - 13, y + 6);
@@ -428,14 +428,17 @@ function drawWraith(ctx, e, t) {
     ctx.lineTo(wx - 6.6, y + 6);
   }
   ctx.closePath(); ctx.fill();
-  ctx.fillStyle = e.flash > 0 ? '#ffffff' : '#2a3550';
+  ctx.strokeStyle = 'rgba(174,233,255,0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.fillStyle = e.flash > 0 ? '#ffffff' : '#33436b';
   ctx.beginPath(); ctx.arc(x, y - 38, 8.6, Math.PI, Math.PI * 2); ctx.fill();
   // Glowing eyes — the wraith's signature at a glance.
-  ctx.fillStyle = '#aee9ff';
+  ctx.fillStyle = '#d6f4ff';
   ctx.shadowColor = '#7fd4ff';
-  ctx.shadowBlur = 9;
-  ctx.beginPath(); ctx.arc(x - 3.6, y - 36, 2.1, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 3.6, y - 36, 2.1, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 15;
+  ctx.beginPath(); ctx.arc(x - 3.9, y - 36, 2.9, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 3.9, y - 36, 2.9, 0, Math.PI * 2); ctx.fill();
   ctx.shadowBlur = 0;
   // Claw arms reaching forward
   ctx.strokeStyle = body;
@@ -454,6 +457,9 @@ function drawHound(ctx, e, t) {
   const dir = e.vx >= 0 ? 1 : -1;
   const trot = Math.sin(e.bob) * 4;
   ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1.18, 1.18);
+  ctx.translate(-x, -y);
   ctx.globalAlpha = fade;
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
   ctx.beginPath(); ctx.ellipse(x, y + 5, 17, 5.5, 0, 0, Math.PI * 2); ctx.fill();
@@ -462,17 +468,17 @@ function drawHound(ctx, e, t) {
   ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(x - 10, y - 6); ctx.lineTo(x - 12 + trot, y + 3); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x + 9, y - 6); ctx.lineTo(x + 11 - trot, y + 3); ctx.stroke();
-  ctx.fillStyle = e.flash > 0 ? '#fff0d9' : '#5c5347';
+  ctx.fillStyle = e.flash > 0 ? '#fff0d9' : '#776a58';
   ctx.beginPath(); ctx.ellipse(x, y - 13, 19, 10, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = e.flash > 0 ? '#ffffff' : '#6b6152';
+  ctx.fillStyle = e.flash > 0 ? '#ffffff' : '#8a7c66';
   ctx.beginPath(); ctx.ellipse(x + dir * 17, y - 19, 8.6, 6.6, 0, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath();
   ctx.moveTo(x + dir * 12, y - 24); ctx.lineTo(x + dir * 15, y - 30); ctx.lineTo(x + dir * 18, y - 24);
   ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#ff6a4e';
+  ctx.fillStyle = '#ff8a6e';
   ctx.shadowColor = '#ff8c3b';
-  ctx.shadowBlur = 6;
-  ctx.beginPath(); ctx.arc(x + dir * 20, y - 20, 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 10;
+  ctx.beginPath(); ctx.arc(x + dir * 20, y - 20, 2.4, 0, Math.PI * 2); ctx.fill();
   ctx.shadowBlur = 0;
   ctx.strokeStyle = '#ff8c3b';
   ctx.lineWidth = 1.8;
@@ -638,6 +644,11 @@ export function createRenderer(canvas) {
       if (state.fire && lightR > 0) hole(state.fire.x, state.fire.y - 14, lightR, 0.96);
       hole(state.player.x, state.player.y - 22, 105, 0.8);
       for (const v of state.world.vents) hole(v.x, v.y, 56 * v.size, 0.5);
+      // Creature eyes are emissive: each pair punches a small halo through the night so a threat never hides inside the darkness overlay.
+      for (const e of state.enemies) {
+        if (e.kind === 'wraith') hole(e.x, e.y - 36 + Math.sin(e.bob) * 3.4, 38, 0.6);
+        else hole(e.x + (e.vx >= 0 ? 20 : -20), e.y - 20, 34, 0.62);
+      }
       dctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(dark, 0, 0);
       // Additive warm glow over the lit pools.

@@ -266,10 +266,11 @@ function stageShot(kind) {
     state.walls.push({ x: p.x - 74, y: p.y - 6, hp: 46, maxHp: 46, flash: 0, builtT: 1 });
     state.walls.push({ x: p.x - 74, y: p.y + 52, hp: 38, maxHp: 46, flash: 0, builtT: 1 });
     const lightR = fireLightRadius(state.fire);
-    state.enemies.push(makeWraith(state.fire.x + lightR - 18, p.y + 22, rng));
-    state.enemies.push(makeWraith(state.fire.x + lightR + 30, p.y - 58, rng));
-    state.enemies.push(makeWraith(state.fire.x + 150, p.y - 168, rng));
-    state.enemies.push(makeHound(p.x - 196, p.y + 88, rng));
+    // Cover staging: the wraiths press against the firelight ring around the camp, close enough that their glowing eyes survive a thumbnail.
+    state.enemies.push(makeWraith(state.fire.x + lightR * 0.42, p.y - 128, rng));
+    state.enemies.push(makeWraith(state.fire.x + lightR * 0.9, p.y - 78, rng));
+    state.enemies.push(makeWraith(state.fire.x + lightR * 0.36, p.y + 150, rng));
+    state.enemies.push(makeHound(p.x - 182, p.y + 182, rng));
     addNode('tree', p.x - 170, p.y - 96);
     addNode('tree', p.x + 210, p.y - 170);
     addNode('rock', p.x - 60, p.y + 118);
