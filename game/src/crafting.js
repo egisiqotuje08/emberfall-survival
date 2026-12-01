@@ -1,0 +1,108 @@
+// crafting.js — Emberfall's build menu: gathering becomes a campfire that
+// holds back the night, a stone axe that gathers faster, wooden walls that
+// spend timber on safety, and cooked berries that trade fire-time for food.
+
+import { dist2 } from './rng.js';
+
+export const RECIPES = [
+  { id: 'fire', name: 'Campfire', cost: { wood: 5, stone: 3 }, blurb: 'Light that wraiths cannot cross. Feed it wood.' },
+  { id: 'axe', name: 'Stone axe', cost: { wood: 3, stone: 2 }, blurb: 'Chop and mine in 2 hits, +1 yield, hits harder.' },
+  { id: 'wall', name: 'Wood wall', cost: { wood: 4 }, blurb: 'Placed where you aim. Creatures must chew through.' },
+  { id: 'cook', name: 'Cook berries', cost: { berry: 1 }, blurb: 'At a lit fire: +30 food, +8 health, never sour.' },
+];
+
+export function canAfford(player, recipe) {
+  return Object.entries(recipe.cost).every(([item, n]) => player.inv[item] >= n);
+}
+
+export function costText(recipe) {
+  return Object.entries(recipe.cost)
+    .map(([item, n]) => `${n} ${item}`)
+    .join(' + ');
+}
+
+function pay(player, recipe) {
+  for (const [item, n] of Object.entries(recipe.cost)) player.inv[item] -= n;
+}
+
+export function nearFire(state) {
+  const f = state.fire;
+  if (!f || f.fuel <= 0) return false;
+  return dist2(state.player.x, state.player.y, f.x, f.y) < 86 * 86;
+}
+
+export function craftRecipe(state, recipe, fx, sfx) {
+  const p = state.player;
+  if (recipe.id === 'axe' && p.inv.axe > 0) {
+    fx.floater(p.x, p.y - 40, 'AXE ALREADY MADE', '#e8d5b5', 13);
+    return false;
+  }
+  if (recipe.id === 'cook' && !nearFire(state)) {
+    fx.floater(p.x, p.y - 40, 'NEEDS A LIT FIRE', '#ffb36b', 13);
+    return false;
+  }
+  if (!canAfford(p, recipe)) {
+    fx.floater(p.x, p.y - 40, `NEEDS ${costText(recipe).toUpperCase()}`, '#e8d5b5', 13);
+    sfx.deny();
+    return false;
+  }
+  pay(p, recipe);
+  if (recipe.id === 'fire') {
+    state.fire = { x: p.x + Math.cos(p.aim) * 44, y: p.y + Math.sin(p.aim) * 30 + 8, fuel: 62, builtT: 0 };
+    fx.floater(state.fire.x, state.fire.y - 44, 'CAMPFIRE BUILT', '#ffb36b', 16);
+    fx.burst(state.fire.x, state.fire.y - 8, 16, '#ff9a5c', 170, 0.6);
+  } else if (recipe.id === 'axe') {
+    p.inv.axe = 1;
+    p.selected = 4;
+    fx.floater(p.x, p.y - 44, 'STONE AXE CRAFTED', '#c8cfd6', 16);
+    fx.burst(p.x, p.y - 16, 10, '#c8cfd6', 130, 0.4);
+  } else if (recipe.id === 'wall') {
+    const wx = p.x + Math.cos(p.aim) * 52;
+    const wy = p.y + Math.sin(p.aim) * 40 + 6;
+    state.walls.push({ x: wx, y: wy, hp: 46, maxHp: 46, flash: 0, builtT: 0 });
+    fx.floater(wx, wy - 44, 'WALL BUILT', '#c98d54', 15);
+    fx.burst(wx, wy - 10, 10, '#c98d54', 130, 0.4);
+  } else if (recipe.id === 'cook') {
+    p.inv.cooked++;
+    fx.floater(state.fire.x, state.fire.y - 48, 'BERRIES COOKED', '#ffb36b', 15);
+    fx.burst(state.fire.x, state.fire.y - 14, 8, '#e07b4f', 90, 0.4);
+  }
+  sfx.craft();
+  return true;
+}
+
+export function updateStructures(state, dt, fx) {
+  const f = state.fire;
+  if (f) {
+    if (f.builtT < 1) f.builtT = Math.min(1, f.builtT + dt * 2.4);
+    if (f.fuel > 0) {
+      f.fuel = Math.max(0, f.fuel - dt * (100 / 95));
+      if (f.fuel < 18 && f.fuel > 0 && Math.random() < dt * 0.7) {
+        fx.floater(f.x, f.y - 46, 'FIRE DYING — ADD WOOD (E)', '#ff8c3b', 13);
+      }
+    }
+  }
+  for (const w of state.walls) {
+    if (w.builtT < 1) w.builtT = Math.min(1, w.builtT + dt * 3);
+    if (w.flash > 0) w.flash -= dt;
+  }
+  const before = state.walls.length;
+  state.walls = state.walls.filter((w) => w.hp > 0);
+  if (state.walls.length < before) fx.floater(state.player.x, state.player.y - 46, 'A WALL FELL!', '#ff8c3b', 15);
+}
+
+export function feedFire(state, fx, sfx) {
+  const p = state.player;
+  if (!state.fire) return false;
+  if (dist2(p.x, p.y, state.fire.x, state.fire.y) > 84 * 84) return false;
+  if (p.inv.wood <= 0) {
+    fx.floater(state.fire.x, state.fire.y - 44, 'NO WOOD TO FEED', '#e8d5b5', 13);
+    return true;
+  }
+  p.inv.wood--;
+  state.fire.fuel = Math.min(100, state.fire.fuel + 26);
+  fx.floater(state.fire.x, state.fire.y - 44, 'FIRE FED +26', '#ffb36b', 14);
+  fx.burst(state.fire.x, state.fire.y - 10, 12, '#ffc46b', 160, 0.5);
+  sfx.craft();
+  return true;
+}

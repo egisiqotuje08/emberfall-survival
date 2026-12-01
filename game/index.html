@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberfall — a tiny ash-world survival game</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; padding: 0; background: #17100c; height: 100%; overflow: hidden; }
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 40%, #2a1c12 0%, #17100c 70%); }
+  canvas { display: block; box-shadow: 0 0 60px rgba(255, 140, 59, 0.18), 0 0 0 2px #3a281a; border-radius: 4px; cursor: crosshair; }
+  #fallback { color: #e8d5b5; font-family: "Segoe UI", Arial, sans-serif; text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1024" height="576"></canvas>
+  <div id="fallback" hidden>Emberfall needs JavaScript and a canvas-capable desktop browser.</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
