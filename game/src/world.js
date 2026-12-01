@@ -57,7 +57,8 @@ export function generateWorld(seed) {
   const placed = [];
   const trees = scatter(rng, 90, 74, placed).map((p, i) => ({
     kind: 'tree', id: 'tree' + i, x: p.x, y: p.y, hp: 3, maxHp: 3,
-    sway: rng.range(0, Math.PI * 2), size: rng.range(0.85, 1.25), regrow: 0, flash: 0, shake: 0,
+    sway: rng.range(0, Math.PI * 2), size: rng.range(0.85, 1.3), regrow: 0, flash: 0, shake: 0,
+    variant: rng.pick(['round', 'round', 'pine', 'ember']), // three silhouettes so the vale never reads as one stamp
   }));
   const rocks = scatter(rng, 55, 70, placed).map((p, i) => ({
     kind: 'rock', id: 'rock' + i, x: p.x, y: p.y, hp: 3, maxHp: 3,
@@ -75,17 +76,35 @@ export function generateWorld(seed) {
     kind: 'pond', id: 'pond' + i, x: p.x, y: p.y, r: rng.range(44, 66), shimmer: rng.range(0, Math.PI * 2),
   }));
   const decor = [];
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 640; i++) {
     decor.push({
       x: rng.range(20, WORLD_W - 20), y: rng.range(20, WORLD_H - 20),
-      kind: rng.pick(['tuft', 'pebble', 'crack', 'drift', 'bone']),
-      s: rng.range(0.6, 1.5), r: rng.range(0, Math.PI * 2),
+      kind: rng.pick(['tuft', 'tuft', 'pebble', 'crack', 'drift', 'bone', 'flower', 'mushroom', 'grass']),
+      s: rng.range(0.6, 1.6), r: rng.range(0, Math.PI * 2), hue: rng.next(),
     });
   }
   const patches = [];
-  for (let i = 0; i < 60; i++) {
-    patches.push({ x: rng.range(0, WORLD_W), y: rng.range(0, WORLD_H), r: rng.range(60, 190), tone: rng.next() });
+  for (let i = 0; i < 90; i++) {
+    patches.push({ x: rng.range(0, WORLD_W), y: rng.range(0, WORLD_H), r: rng.range(60, 210), tone: rng.next() });
   }
+  // Worn game trails: three winding dirt paths stitch pond, vents and the
+  // spawn clearing together, so the vale reads as travelled ground.
+  const paths = [];
+  const trail = (x0, y0, x1, y1, bend) => {
+    const pts = [];
+    const steps = 26;
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      pts.push({
+        x: x0 + (x1 - x0) * f + Math.sin(f * Math.PI * 2.2 + bend) * 90 * Math.sin(f * Math.PI),
+        y: y0 + (y1 - y0) * f + Math.cos(f * Math.PI * 1.7 + bend) * 60 * Math.sin(f * Math.PI),
+      });
+    }
+    return pts;
+  };
+  paths.push(trail(WORLD_W / 2 - 320, WORLD_H / 2 + 230, WORLD_W / 2 + 330, WORLD_H / 2 - 210, 0.7));
+  paths.push(trail(160, WORLD_H - 220, WORLD_W - 180, 240, 2.1));
+  paths.push(trail(WORLD_W / 2, WORLD_H / 2 + 60, WORLD_W - 260, WORLD_H - 200, 4.0));
   // A fair first morning: starter resources ring the spawn clearing so the
   // first campfire is always reachable before the first dusk.
   const cx = WORLD_W / 2, cy = WORLD_H / 2;
@@ -97,8 +116,8 @@ export function generateWorld(seed) {
   ].map((s, i) => ({
     kind: s.kind, id: `starter-${i}`, x: s.x, y: s.y,
     hp: s.kind === 'bush' ? 1 : 3, maxHp: s.kind === 'bush' ? 1 : 3,
-    sway: rng.range(0, Math.PI * 2), size: rng.range(0.95, 1.15), regrow: 0, flash: 0, shake: 0,
-    facet: rng.int(0, 3), berries: 4,
+    sway: rng.range(0, Math.PI * 2), size: rng.range(0.95, 1.2), regrow: 0, flash: 0, shake: 0,
+    facet: rng.int(0, 3), berries: 4, variant: rng.pick(['round', 'pine', 'ember']),
   }));
   for (const s of starter) {
     if (s.kind === 'tree') trees.push(s);
@@ -112,7 +131,7 @@ export function generateWorld(seed) {
     kind: 'vent', id: 'vent-starter', x: cx + 310, y: cy - 190, size: 1.1,
     pulse: 0.7, hp: 2, maxHp: 2, regrow: 0, flash: 0, shake: 0, flare: 0,
   });
-  return { trees, rocks, bushes, vents, ponds, decor, patches, nodes: [...trees, ...rocks, ...bushes, ...vents] };
+  return { trees, rocks, bushes, vents, ponds, decor, patches, paths, nodes: [...trees, ...rocks, ...bushes, ...vents] };
 }
 
 export function updateWorld(world, dt) {

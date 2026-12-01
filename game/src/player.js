@@ -23,8 +23,8 @@ export function createPlayer(x, y) {
     thirst: 84, maxThirst: 100, warmth: 86, maxWarmth: 100,
     face: 1, aim: 0, walkPhase: 0, moving: false,
     swingT: 0, swingCooldown: 0, hurtT: 0, hurtCooldown: 0, eatT: 0,
-    torchT: 0, drinkT: 0,
-    inv: { wood: 0, stone: 0, berry: 0, cooked: 0, ember: 0, axe: 0, blade: 0 },
+    torchT: 0, drinkT: 0, bowCooldown: 0,
+    inv: { wood: 0, stone: 0, berry: 0, cooked: 0, ember: 0, axe: 0, blade: 0, bow: 0, lantern: 0 },
     selected: 0, gathered: 0, kills: 0, dead: false,
   };
 }
@@ -86,6 +86,21 @@ const NODE_YIELD = {
   bush: (hasAxe) => ({ item: 'berry', n: hasAxe ? 3 : 2, hits: 1, color: '#d6455a' }),
   vent: (hasAxe) => ({ item: 'ember', n: hasAxe ? 3 : 2, hits: 2, color: '#ff9a3d' }),
 };
+
+// Loose an arrow toward the aim point: range is the bow's whole argument.
+export function shootArrow(state, fx, sfx) {
+  const p = state.player;
+  if (p.bowCooldown > 0 || p.dead || p.inv.bow <= 0) return false;
+  p.bowCooldown = 0.45;
+  p.swingT = 0.18;
+  const speed = 560;
+  state.arrows.push({
+    x: p.x + Math.cos(p.aim) * 20, y: p.y - 24 + Math.sin(p.aim) * 20,
+    vx: Math.cos(p.aim) * speed, vy: Math.sin(p.aim) * speed, life: 0.9,
+  });
+  sfx.swing();
+  return true;
+}
 
 export function swingTool(state, fx, sfx) {
   const p = state.player;
@@ -177,6 +192,7 @@ export function updatePlayer(state, input, dt, fx, sfx, rng) {
     }
   }
   if (p.swingCooldown > 0) p.swingCooldown -= dt;
+  if (p.bowCooldown > 0) p.bowCooldown -= dt;
   if (p.swingT > 0) p.swingT -= dt;
   if (p.hurtT > 0) p.hurtT -= dt;
   if (p.hurtCooldown > 0) p.hurtCooldown -= dt;
@@ -218,6 +234,7 @@ export function updatePlayer(state, input, dt, fx, sfx, rng) {
     warmthRate -= weatherWarmthDrain(state) * (nearShelter ? 0 : 1); // shelters are storm-proof
     if (nearLitFire) warmthRate = 7;
     else if (nearShelter) warmthRate = Math.max(warmthRate, 4.5);
+    else if (p.inv.lantern > 0) warmthRate = Math.max(warmthRate, 3.4); // the caged ember never dies
     else if (p.torchT > 0) warmthRate = Math.max(warmthRate, 2.6);
     p.warmth = clamp(p.warmth + dt * warmthRate, 0, p.maxWarmth);
   } else {

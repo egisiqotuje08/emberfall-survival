@@ -4,10 +4,10 @@
 
 import { makeRng, clamp } from './rng.js';
 import { generateWorld, updateWorld, phaseAt, WORLD_W, WORLD_H } from './world.js';
-import { createPlayer, updatePlayer, swingTool, eatSelected, HOTBAR } from './player.js';
+import { createPlayer, updatePlayer, swingTool, shootArrow, eatSelected, HOTBAR } from './player.js';
 import { updateEnemies, updateSpawning, makeWraith, makeWraithlet, makeHound, fireLightRadius } from './enemies.js';
-import { RECIPES, craftRecipe, updateStructures, feedFire, nearFire } from './crafting.js';
-import { maybeSpawnMatriarch, makeMatriarch, updateMatriarch } from './boss.js';
+import { RECIPES, craftRecipe, updateStructures, updateArrows, feedFire, nearFire } from './crafting.js';
+import { maybeSpawnMatriarch, makeMatriarch, updateMatriarch, damageMatriarch } from './boss.js';
 import { createWeather, updateWeather, setWeather } from './weather.js';
 import { spawnWildlife, updateWildlife, makeRabbit, makeDeer } from './wildlife.js';
 import { createInput } from './input.js';
@@ -49,7 +49,7 @@ function freshState(seed) {
   const player = createPlayer(WORLD_W / 2, WORLD_H / 2);
   const state = {
     mode: 'title', time: 0, cycleT: 6, day: 1, score: 0, scoreBonus: 0, aliveT: 0,
-    world, player, enemies: [], walls: [], snares: [], shelters: [], wildlife: [],
+    world, player, enemies: [], walls: [], snares: [], shelters: [], spikes: [], bedrolls: [], arrows: [], wildlife: [],
     pickups: [], particles: [], floaters: [],
     boss: null, bossNight: 0, weather: createWeather(),
     fire: null, craftOpen: false, spawnTimer: 4, objective: '', banner: '', bannerT: 0,
@@ -117,11 +117,14 @@ function handleInput(dt) {
   if (Math.abs(Math.cos(p.aim)) > 0.25) p.face = Math.cos(p.aim) > 0 ? 1 : -1;
 
   if (input.hit('KeyC') || input.hit('Tab')) state.craftOpen = !state.craftOpen;
-  const digitSlots = state.craftOpen ? RECIPES.length : HOTBAR.length;
-  for (let i = 0; i < digitSlots; i++) {
-    if (input.hit(`Digit${i + 1}`)) {
-      if (state.craftOpen && i < RECIPES.length) craftRecipe(state, RECIPES[i], state.fx, sfx);
-      else if (i < HOTBAR.length) p.selected = i;
+  const CRAFT_KEY_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'];
+  if (state.craftOpen) {
+    for (let i = 0; i < RECIPES.length; i++) {
+      if (input.hit(CRAFT_KEY_CODES[i])) craftRecipe(state, RECIPES[i], state.fx, sfx);
+    }
+  } else {
+    for (let i = 0; i < HOTBAR.length; i++) {
+      if (input.hit(`Digit${i + 1}`)) p.selected = i;
     }
   }
   if (input.wheel !== 0) {
@@ -129,7 +132,18 @@ function handleInput(dt) {
   }
   if (input.hit('KeyF')) eatSelected(p, state.fx, rng);
   if (input.hit('KeyE')) {
-    if (!(state.fire && nearFire(state) && state.fire.fuel < 88 && feedFire(state, state.fx, sfx))) {
+    // Sleep on a bedroll at night: wake at dawn, mended but hungrier.
+    const bed = (state.bedrolls || []).find((b) => Math.hypot(p.x - b.x, p.y - b.y) < 56);
+    if (bed && state.phase.isNight && !state.boss) {
+      state.cycleT = 112.5; // dawn
+      state.phase = phaseAt(state.cycleT);
+      p.hp = clamp(p.hp + 25, 0, p.maxHp);
+      p.hunger = clamp(p.hunger - 12, 0, p.maxHunger);
+      p.thirst = clamp(p.thirst - 12, 0, p.maxThirst);
+      for (const e of state.enemies) e.fade = Math.max(e.fade || 0, 0.6);
+      state.fx.floater(p.x, p.y - 52, 'SLEPT TO DAWN +25', '#ffd98a', 16);
+      sfx.dawn();
+    } else if (!(state.fire && nearFire(state) && state.fire.fuel < 88 && feedFire(state, state.fx, sfx))) {
       swingTool(state, state.fx, sfx);
     }
   }
@@ -152,9 +166,16 @@ function handleInput(dt) {
         }
       }
     }
-    if (!consumed) swingTool(state, state.fx, sfx);
+    if (!consumed) {
+      // With the Ash Bow strung, a far click looses an arrow; a near click swings.
+      const aimDist = Math.hypot(wx - p.x, wy - (p.y - 20));
+      if (p.inv.bow > 0 && aimDist > 110) shootArrow(state, state.fx, sfx);
+      else swingTool(state, state.fx, sfx);
+    }
   } else if (input.mouseDown && !state.craftOpen) {
-    swingTool(state, state.fx, sfx);
+    const aimDist = Math.hypot(wx - p.x, wy - (p.y - 20));
+    if (p.inv.bow > 0 && aimDist > 110) shootArrow(state, state.fx, sfx);
+    else swingTool(state, state.fx, sfx);
   }
   void dt;
 }
@@ -225,6 +246,7 @@ function update(dt) {
   updateEnemies(state, dt, state.fx, sfx);
   updateMatriarch(state, dt, state.fx, sfx, rng);
   updateStructures(state, dt, state.fx);
+  updateArrows(state, dt, state.fx, sfx, damageMatriarch);
   // Fire embers rise while the campfire burns.
   if (state.fire && state.fire.fuel > 0 && rng.chance(dt * 22)) {
     state.particles.push({
@@ -292,26 +314,34 @@ function stageShot(kind) {
     state.day = 4;
     setWeather(state, 'ash-storm');
     p.hp = 74; p.hunger = 62; p.thirst = 57; p.warmth = 66;
-    p.face = 1; p.aim = 0.06; p.torchT = 42;
-    p.inv = { wood: 6, stone: 3, berry: 2, cooked: 2, ember: 3, axe: 1, blade: 1 };
-    p.selected = 4; p.kills = 11; p.gathered = 88;
+    p.face = 1; p.aim = 0.06; p.torchT = 0;
+    p.inv = { wood: 6, stone: 3, berry: 2, cooked: 2, ember: 3, axe: 1, blade: 1, bow: 1, lantern: 1 };
+    p.selected = 4; p.kills = 14; p.gathered = 96;
+    p.swingT = 0.14; // mid-swing: the blade arc reads at the shutter
     state.fire = { x: p.x + 96, y: p.y + 10, fuel: 84, builtT: 1 };
     state.walls.push({ x: p.x - 78, y: p.y - 8, hp: 46, maxHp: 46, flash: 0, builtT: 1 });
     state.walls.push({ x: p.x - 78, y: p.y + 54, hp: 38, maxHp: 46, flash: 0, builtT: 1 });
+    state.spikes.push({ x: p.x + 168, y: p.y + 62, hp: 39, maxHp: 48, flash: 0.1, builtT: 1, tickT: 0.4 });
     state.shelters.push({ x: p.x - 110, y: p.y + 175, builtT: 1 });
+    state.bedrolls.push({ x: p.x - 150, y: p.y + 120, builtT: 1 });
     state.snares.push({ x: p.x + 196, y: p.y + 118, armed: true, sprungT: 0, builtT: 1 });
     state.wildlife = []; // the night clearing is empty of harmless things
-    state.boss = makeMatriarch(state.fire.x + 142, p.y + 14, rng, 4);
+    // The Matriarch stands clear of every tree, full height against the dark.
+    state.boss = makeMatriarch(state.fire.x + 150, p.y + 6, rng, 4);
     state.boss.hp = Math.round(state.boss.maxHp * 0.62);
     state.bossNight = 4;
     const lightR = fireLightRadius(state.fire);
     state.enemies.push(makeWraith(p.x - 192, p.y - 62, rng, 4));
     state.enemies.push(makeWraith(state.fire.x + lightR * 0.95, p.y + 122, rng, 4));
     state.enemies.push(makeWraith(p.x - 56, p.y + 192, rng, 4));
+    state.enemies.push(makeHound(p.x + 250, p.y + 66, rng, 4)); // pressing the spikes
     // A wraithlet blunders into the snare during the settle steps.
     state.enemies.push(makeWraithlet(p.x + 196, p.y + 118, rng, 4));
-    addNode('tree', p.x - 190, p.y - 110);
-    addNode('tree', p.x + 360, p.y + 30);
+    // An arrow hangs mid-flight toward the Matriarch.
+    state.arrows.push({ x: p.x + 130, y: p.y - 30, vx: 560, vy: 18, life: 0.5 });
+    addNode('tree', p.x - 190, p.y - 110, { variant: 'pine' });
+    addNode('tree', p.x + 430, p.y - 150, { variant: 'ember' });
+    addNode('tree', p.x - 300, p.y - 40, { variant: 'round' });
     addNode('rock', p.x + 60, p.y + 195);
     addNode('bush', p.x + 235, p.y + 195);
     addNode('vent', p.x + 300, p.y + 185);
@@ -327,9 +357,10 @@ function stageShot(kind) {
     p.inv = { wood: 2, stone: 1, berry: 1, cooked: 0, ember: 0, axe: 0, blade: 0 };
     p.selected = 0; p.gathered = 6;
     p.swingT = 0.13;
-    const tree = addNode('tree', p.x + 52, p.y - 4, { hp: 2, shake: 0.8 });
-    addNode('tree', p.x - 150, p.y - 130);
-    addNode('tree', p.x + 220, p.y - 120);
+    const tree = addNode('tree', p.x + 52, p.y - 4, { hp: 2, shake: 0.8, variant: 'round' });
+    addNode('tree', p.x - 150, p.y - 130, { variant: 'pine' });
+    addNode('tree', p.x + 220, p.y - 120, { variant: 'ember' });
+    addNode('tree', p.x - 260, p.y - 160, { variant: 'round' });
     addNode('rock', p.x - 120, p.y + 66);
     addNode('rock', p.x + 180, p.y + 110);
     addNode('bush', p.x + 150, p.y + 62);
@@ -352,10 +383,12 @@ function stageShot(kind) {
     state.day = 2;
     p.hp = 88; p.hunger = 71; p.thirst = 66; p.warmth = 78;
     p.face = 1; p.aim = 0.05;
-    p.inv = { wood: 9, stone: 5, berry: 3, cooked: 0, ember: 2, axe: 1, blade: 0 };
+    p.inv = { wood: 9, stone: 5, berry: 3, cooked: 1, ember: 2, axe: 1, blade: 0, bow: 0, lantern: 0 };
     p.selected = 5; p.kills = 2; p.gathered = 27;
     state.fire = { x: p.x - 76, y: p.y + 16, fuel: 58, builtT: 1 };
     state.walls.push({ x: p.x - 36, y: p.y + 102, hp: 46, maxHp: 46, flash: 0, builtT: 1 });
+    state.spikes.push({ x: p.x + 86, y: p.y + 96, hp: 48, maxHp: 48, flash: 0, builtT: 1, tickT: 0.4 });
+    state.bedrolls.push({ x: p.x - 120, y: p.y + 128, builtT: 1 });
     state.snares.push({ x: p.x + 40, y: p.y + 88, armed: true, sprungT: 0, builtT: 1 });
     state.shelters.push({ x: p.x - 170, y: p.y + 70, builtT: 1 });
     state.wildlife = []; // keep the dusk camp readable
@@ -371,11 +404,13 @@ function stageShot(kind) {
     state.day = 5;
     p.hp = 47; p.hunger = 39; p.thirst = 44; p.warmth = 52;
     p.face = 1; p.aim = 0.1; p.eatT = 0.32;
-    p.inv = { wood: 3, stone: 2, berry: 1, cooked: 1, ember: 1, axe: 1, blade: 1 };
-    p.selected = 3; p.kills = 17; p.gathered = 112;
+    p.inv = { wood: 3, stone: 2, berry: 1, cooked: 1, ember: 1, axe: 1, blade: 1, bow: 1, lantern: 1 };
+    p.selected = 3; p.kills = 19; p.gathered = 118;
     state.scoreBonus = 250;
     state.fire = { x: p.x + 84, y: p.y + 8, fuel: 13, builtT: 1 };
     state.walls.push({ x: p.x - 80, y: p.y + 20, hp: 17, maxHp: 46, flash: 0, builtT: 1 });
+    state.spikes.push({ x: p.x + 150, y: p.y + 60, hp: 21, maxHp: 48, flash: 0, builtT: 1, tickT: 0.4 });
+    state.bedrolls.push({ x: p.x - 120, y: p.y + 90, builtT: 1 });
     state.shelters.push({ x: p.x - 170, y: p.y + 80, builtT: 1 });
     const w1 = makeWraith(p.x + 238, p.y - 44, rng, 4); w1.fade = 0.28;
     const w2 = makeWraith(p.x + 276, p.y + 78, rng, 4); w2.fade = 0.42;
